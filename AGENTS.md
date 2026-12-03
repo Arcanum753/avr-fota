@@ -61,6 +61,7 @@
 | `module_lcd-i2c` | `src/module_lcd-i2c/` | LCD I2C |
 | `module_macros` | `src/module_macros/` | макросы/сценарии |
 | `module_otaclient` | `src/module_otaclient/` | OTA-клиент |
+| `module_progclient` | `src/module_progclient/` | Синхронизация прошивок целевого МК (ESP32) |
 | `module_rgb` | `src/module_rgb/` | RGB-матрица (WS2812) |
 | `module_i2c-mapper` | `src/module_i2c-mapper/` | I2C-сканер |
 | `module_RDA5807m` | `src/module_RDA5807m/` | FM/RDS-приёмник RDA5807M, источник времени (**freeze**) |
@@ -114,6 +115,7 @@
 | `module_rgb` | `-D MODULE_RGB` | RGB-матрица (NeoPixelBus/WS2812) |
 | `module_udp` | `-D MODULE_UDP` | UDP broadcast для обнаружения устройств |
 | `module_otaclient` | `-D MODULE_OTACLIENT` | OTA-клиент (автообновление с удалённого сервера) |
+| `module_progclient` | `-D MODULE_PROGCLIENT` | Автосинхронизация прошивок целевого МК с `otasyncer-server` (ESP32) |
 | `module_template` | `-D MODULE_TEMPLATE` | Шаблон модуля — основа для создания новых модулей (в ядре) |
 | `module_i2c-mapper` | `-D MODULE_I2C_MAPPER` | Сканер шины I2C (веб-интерфейс, Wire0) |
 | `module_veml7700` | `-D MODULE_VEML7700` | Люксметр VEML7700 (I2C), ресурсы `veml7700.lux/available` |

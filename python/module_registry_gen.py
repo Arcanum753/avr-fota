@@ -704,7 +704,12 @@ def main():
             if web_flag:
                 modules_web.append(f"{obj}.web_Init();")
             if loop_flag:
-                modules_loop.append(f"{obj}.loop();")
+                # progclient выполняет блокирующие HTTP/FS-операции; вызываем его
+                # вне systemLock, как OTA-клиент (иначе блокируется веб-задача).
+                if mod == "module_progclient":
+                    core_loop_net.append(f"{obj}.loop();")
+                else:
+                    modules_loop.append(f"{obj}.loop();")
 
     # ---- Метаданные компонентов для ver/stat ----
     def registry_flags(reg: Optional[Dict[str, str]]) -> Dict[str, object]:

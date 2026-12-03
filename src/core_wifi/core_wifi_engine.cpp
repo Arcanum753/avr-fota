@@ -29,6 +29,10 @@
 #include "module_otaclient/module_otaclient.h"
 #endif
 
+#if defined(MODULE_PROGCLIENT)
+#include "module_progclient/module_progclient.h"
+#endif
+
 // ============================================================
 // ГЛОБАЛЬНЫЕ ОБЪЕКТЫ И ПЕРЕМЕННЫЕ
 // ============================================================
@@ -672,6 +676,11 @@ void CLASS_CORE_WIFI::onWiFiConnectedGotIP(WiFiEventStationModeGotIP data) {
 #ifdef MODULE_OTACLIENT
 	// Trigger OTA client check on WiFi connect (if powerOn enabled)
 	module_otaclient.onWiFiConnect();
+#endif
+
+#if defined(MODULE_PROGCLIENT)
+	// Проверка хостинга целевых прошивок при получении IP.
+	progClient.onWiFiConnect();
 #endif
 
 }
