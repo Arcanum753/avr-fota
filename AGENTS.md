@@ -1178,4 +1178,23 @@ ESP8266 без изменений: EEPROM `IDS1` хранит только им�
 - L3: `TestCore32`, `TestCore8266` — SUCCESS; `esp32-swd-progclient` — SUCCESS + upload.
 - L4 (`test_sys_api.py`) ожиданий по `secret.json` не содержит; `/recover/status` покрыт.
 
+### Сессия 2026-12-15: HIL смены Wi-Fi/auth и переживание `uploadfs`
+
+- **Исправлен баг `core_wifi_terminal.cpp`:** `wifi set 0 ...` писал только
+  `/config_wifi0.json` в обход `save_configWifi(0)` и не обновлял store. Теперь после
+  `slotSave()` для слота 0 на ESP32 вызывается `core_sys.setSecureWifi()` (пустой/дефолтный
+  SSID в store не пишется, как и в `save_configWifi(0)`).
+- **HIL** (ESP32, COM4, `esp32-swd-progclient` `0.006.20261215_0007.0082`; содержимое
+  `sysid` дампилось `esptool read_flash 0x3FE000 0x400` и разбиралось как TLV `IDS2`):
+  - терминал `wifi set 0 pass TermPass999` → в `sysid` `wpass=TermPass999`; после перезагрузки
+    зеркало `/config_wifi0.json` вылечено из store (старая пара перезаписана);
+  - веб `GET /system/savewwwauth` (`admin/Admin12345` → `admin2/NewAdmin123`) → перезагрузка,
+    новые креды `200`, старые `401`; в store `user=admin2, pass=NewAdmin123`;
+  - веб `POST /api/wifi/slot/0` → в store `wpass=WebPass777`; после `-t uploadfs` (в образе
+    FS `config_wifi0.json` = `83pokr83`) store сохранил `admin2/NewAdmin123` и `WebPass777`,
+    после загрузки зеркало вылечено в `WebPass777`, OTA-пароль `NewAdmin123`;
+  - восстановление через терминал (`wifi set 0 pass 83pokr83`, `wifi connect 0`,
+    `auth user admin`, `auth pass Admin12345`) вернуло исходный `IDS2` (identity, auth,
+    `secq/seca`, Wi-Fi `Pokr8-3/83pokr83`) и HTTP-доступ `admin/Admin12345` (новые — `401`).
+
 

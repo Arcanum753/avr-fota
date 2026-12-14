@@ -7,6 +7,7 @@
 
 #include "core_wifi/core_wifi.h"
 #include "core_wifi/core_wifi_types.h"
+#include "core_sys/core_sys.h"
 #include "core_json/core_json.h"
 #include "core_state/core_state.h"
 
@@ -219,6 +220,11 @@ void CLASS_CORE_WIFI::s_terminalCmd() {
             Serial.println("Failed to save slot.");
             return;
         }
+#if defined(ESP32)
+        if (n == 0 && c.ssid.length() > 0 && c.ssid != WIFI_DEFAULT_SSID) {
+            core_sys.setSecureWifi(c.ssid, c.password);
+        }
+#endif
         if (n == 0) { copySsid(core_wifi._strWifi0, sizeof(core_wifi._strWifi0), c.ssid); }
         if (n == 1) { copySsid(core_wifi._strWifi1, sizeof(core_wifi._strWifi1), c.ssid); }
         if (n == 2) { copySsid(core_wifi._strWifi2, sizeof(core_wifi._strWifi2), c.ssid); }
