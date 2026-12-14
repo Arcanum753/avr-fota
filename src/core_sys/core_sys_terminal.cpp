@@ -12,7 +12,7 @@
 
 #include "core_sys/core_sys.h"
 #include "core_sys/common_module.h"
-#include "core_sys/ident_store.h"
+#include "core_sys/secure_store.h"
 #include "core_state/core_state.h"
 #include "components_info.h"
 #include "version.h"
@@ -165,6 +165,7 @@ void CLASS_CORE_SYS::s_cmdSys() {
     Serial.printf("Build:    %s\r\n", BUILD_ENV);
     Serial.printf("Device:   %s\r\n", core_sys.getDeviceName().c_str());
     Serial.printf("Serial:   %s\r\n", core_sys.getDeviceSerial().c_str());
+    Serial.printf("Store:    %s\r\n", core_sys.secureStoreStatus().c_str());
     Serial.printf("Uptime:   %s\r\n",
                   ns_core_terminal::formatUptime(millis() / 1000UL).c_str());
 

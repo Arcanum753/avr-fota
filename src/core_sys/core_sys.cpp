@@ -14,7 +14,7 @@
 #include "common/common.h"
 #include "core_json/core_json.h"
 #include "core_wifi/core_wifi.h"
-#include "core_sys/ident_store.h"
+#include "core_sys/secure_store.h"
 #include "core_sys/common_module.h"
 #include "core_state/core_state.h"
 
@@ -26,10 +26,13 @@ CLASS_CORE_SYS core_sys;
 
 void CLASS_CORE_SYS::begin(ModContext& ctx) {
 	_fs = ctx.fs;
-	loadHTTPAuth();
 	defaultConfigSys();
 	bool fsSysCfg = load_config_Sys();
-	loadDeviceIdent(fsSysCfg);
+	String fsName = _sysConfig.deviceName;
+	String fsSerial = _sysConfig.deviceSerial;
+	loadSecureStore();
+	loadDeviceIdent(fsSysCfg, fsName, fsSerial);
+	loadHTTPAuth();
 	load_config_Time();
 
 	// Внутренние часы стартуют с 00:00 и тикают всегда, даже без источников.
@@ -109,12 +112,9 @@ void CLASS_CORE_SYS::web_Init() {
 		this->html_system_Load(request);
 	});
 
-	// recover (восстановление забытого пароля) — публичные маршруты без авторизации
-	ESPHTTPServer.on("/recover", HTTP_GET, [this](AsyncWebServerRequest *request) {
-		core_wifi.notifyApClientActivity();
-		if (!ESPHTTPServer.handleFileRead("/recover.html", request)) { request->send(404, "text/plain", "FileNotFound"); }
-	});
-
+	// recover (восстановление забытого пароля) — публичные маршруты без авторизации.
+	// Подмаршруты регистрируются ДО "/recover": библиотека считает любой URI
+	// префиксом для подпутей (_uri+"/"), иначе "/recover" перехватит "/recover/status".
 	ESPHTTPServer.on("/recover/status", HTTP_GET, [this](AsyncWebServerRequest *request) {
 		core_wifi.notifyApClientActivity();
 		this->recover_status_values_html(request);
@@ -123,6 +123,11 @@ void CLASS_CORE_SYS::web_Init() {
 	ESPHTTPServer.on("/recover/reset", HTTP_POST, [this](AsyncWebServerRequest *request) {
 		core_wifi.notifyApClientActivity();
 		this->recover_reset(request);
+	});
+
+	ESPHTTPServer.on("/recover", HTTP_GET, [this](AsyncWebServerRequest *request) {
+		core_wifi.notifyApClientActivity();
+		if (!ESPHTTPServer.handleFileRead("/recover.html", request)) { request->send(404, "text/plain", "FileNotFound"); }
 	});
 
 	// --- Виртуальное время системы ---
@@ -165,6 +170,7 @@ void CLASS_CORE_SYS::html_system_Load(AsyncWebServerRequest *request) { // answe
 	String values = "";
 	values += "name|"		+ _sysConfig.deviceName		+ "|input\n";
 	values += "serial|" 	+ _sysConfig.deviceSerial 	+ "|input\n";
+	values += "store|" 		+ secureStoreStatus()		+ "|div\n";
 	request->send(200, "text/plain", values);
 }
 
@@ -384,33 +390,20 @@ void CLASS_CORE_SYS::recover_reset(AsyncWebServerRequest *request) {
 // Конфиг системы и identity
 // ============================================================
 
-bool CLASS_CORE_SYS::loadHTTPAuth() {
-	DEBUGSYS(__PRETTY_FUNCTION__);	DEBUGSYS("\r\n");
+// Чтение legacy /secret.json в поля _httpAuth.
+bool CLASS_CORE_SYS::loadHTTPAuthFile() {
 	JsonDocument doc;
-	if (!core_json.jsonFileLoadDoc(SECRET_FILE, doc)) {
-		_httpAuth.auth = false;
-		_httpAuth.wwwUsername = "";
-		_httpAuth.wwwPassword = "";
-		_httpAuth.wwwQuestion = "";
-		_httpAuth.wwwAnswer = "";
-		DEBUGSYS("Huh\n\r");
-		return false;
-	}
+	if (!core_json.jsonFileLoadDoc(SECRET_FILE, doc)) { return false; }
 	_httpAuth.auth = doc["auth"].as<bool>();
 	_httpAuth.wwwUsername = doc["user"].as<String>();
 	_httpAuth.wwwPassword = doc["pass"].as<String>();
 	_httpAuth.wwwQuestion = doc["secq"].as<String>();
 	_httpAuth.wwwAnswer = doc["seca"].as<String>();
-	DEBUGSYS(_httpAuth.auth ? "Secret initialized.\r\n" : "Auth disabled.\r\n");
-	if (_httpAuth.auth) {
-		DEBUGSYS("User: %s\r\n", _httpAuth.wwwUsername.c_str());
-		DEBUGSYS("Pass: %s\r\n", _httpAuth.wwwPassword.c_str());
-	}
 	return true;
 }
 
-bool CLASS_CORE_SYS::saveHTTPAuth() {
-	DEBUGSYS("Save secret\r\n");
+// Запись legacy /secret.json (ESP8266; на ESP32 не используется).
+bool CLASS_CORE_SYS::saveHTTPAuthFile() {
 	JsonDocument doc;
 	core_json.jsonFileLoadDoc(SECRET_FILE, doc);
 	doc["auth"] = _httpAuth.auth;
@@ -420,6 +413,82 @@ bool CLASS_CORE_SYS::saveHTTPAuth() {
 	doc["seca"] = _httpAuth.wwwAnswer;
 	return core_json.jsonFileSaveDoc(SECRET_FILE, doc);
 }
+
+void CLASS_CORE_SYS::removeHTTPAuthFile() {
+	if (_fs == nullptr) { return; }
+	// На ESP32 файла штатно нет, но LittleFSImpl::exists() открывает файл на
+	// чтение, поэтому в логе старта остаётся одна безвредная строка
+	// "... /littlefs/secret.json does not exist, no permits for creation".
+	if (!_fs->exists(SECRET_FILE)) { return; }
+	if (_fs->remove(SECRET_FILE)) {
+		DEBUGSYS("legacy %s migrated and removed\r\n", SECRET_FILE);
+	}
+}
+
+bool CLASS_CORE_SYS::loadHTTPAuth() {
+	DEBUGSYS(__PRETTY_FUNCTION__);	DEBUGSYS("\r\n");
+
+#if defined(ESP32)
+	// Источник истины — защищённое хранилище (auth-блок захвачен).
+	if (_secureLoaded && _secure.authStored) {
+		_httpAuth.auth = _secure.authEnabled;
+		_httpAuth.wwwUsername = _secure.authUser;
+		_httpAuth.wwwPassword = _secure.authPass;
+		_httpAuth.wwwQuestion = _secure.authSecQ;
+		_httpAuth.wwwAnswer = _secure.authSecA;
+		removeHTTPAuthFile();
+		DEBUGSYS("Secure store auth: %s\r\n", _httpAuth.auth ? "on" : "off");
+		return true;
+	}
+	// Однократная миграция из legacy /secret.json.
+	if (loadHTTPAuthFile()) {
+		_secure.authStored = true;
+		_secure.authEnabled = _httpAuth.auth;
+		_secure.authUser = _httpAuth.wwwUsername;
+		_secure.authPass = _httpAuth.wwwPassword;
+		_secure.authSecQ = _httpAuth.wwwQuestion;
+		_secure.authSecA = _httpAuth.wwwAnswer;
+		bool ok = saveSecureStore();
+		removeHTTPAuthFile();
+		DEBUGSYS("Auth migrated to secure store: %s\r\n", ok ? "ok" : "failed");
+		return ok;
+	}
+#endif
+
+#if defined(ESP8266)
+	if (loadHTTPAuthFile()) {
+		DEBUGSYS(_httpAuth.auth ? "Secret initialized.\r\n" : "Auth disabled.\r\n");
+		return true;
+	}
+#endif
+
+	_httpAuth.auth = false;
+	_httpAuth.wwwUsername = "";
+	_httpAuth.wwwPassword = "";
+	_httpAuth.wwwQuestion = "";
+	_httpAuth.wwwAnswer = "";
+	DEBUGSYS("Auth disabled (no stored credentials).\r\n");
+	return false;
+}
+
+bool CLASS_CORE_SYS::saveHTTPAuth() {
+	DEBUGSYS("Save auth\r\n");
+
+#if defined(ESP32)
+	// На ESP32 единственный источник — защищённое хранилище.
+	_secure.authStored = true;
+	_secure.authEnabled = _httpAuth.auth;
+	_secure.authUser = _httpAuth.wwwUsername;
+	_secure.authPass = _httpAuth.wwwPassword;
+	_secure.authSecQ = _httpAuth.wwwQuestion;
+	_secure.authSecA = _httpAuth.wwwAnswer;
+	return saveSecureStore();
+#endif
+#if defined(ESP8266)
+	return saveHTTPAuthFile();
+#endif
+}
+
 
 bool CLASS_CORE_SYS::load_config_Sys() {
 	JsonDocument doc;
@@ -450,17 +519,56 @@ void CLASS_CORE_SYS::defaultConfigSys() {
 	#endif
 }
 
-bool CLASS_CORE_SYS::saveSysIdentStore() {
-	return identStoreSave(_sysConfig.deviceName, _sysConfig.deviceSerial);
+bool CLASS_CORE_SYS::loadSecureStore() {
+	_secure = strSecureStore();
+	_secureVersion = 0;
+	_secureLoaded = secureStoreLoad(_secure, &_secureVersion);
+	if (_secureLoaded) {
+		DEBUGSYS("Secure store: %s (name=%s, auth=%s, wifi=%s)\r\n",
+			_secureVersion == 2 ? "IDS2" : "IDS1",
+			_secure.name.c_str(),
+			_secure.authStored ? (_secure.authEnabled ? "on" : "off") : "no",
+			_secure.wifiSsid.length() > 0 ? "yes" : "no");
+	}
+	else {
+		DEBUGSYS("Secure store: empty or unavailable\r\n");
+	}
+	return _secureLoaded;
 }
 
-void CLASS_CORE_SYS::loadDeviceIdent(bool fsOk) {
-	String n = "";
-	String s = "";
-	if (identStoreLoad(n, s)) {
-		// Энергонезависимое хранилище — источник истины (пережило обновление FS/прошивки)
-		_sysConfig.deviceName = n;
-		_sysConfig.deviceSerial = s;
+bool CLASS_CORE_SYS::saveSecureStore() {
+	// Read-modify-write одной записи: сериализуем с веб-обработчиками
+	// (auth/identity/Wi-Fi приходят и из задачи AsyncTCP).
+	SysLockGuard lock;
+	bool ok = secureStoreSave(_secure);
+	if (ok) {
+		_secureLoaded = true;
+#if defined(ESP32)
+		_secureVersion = 2;
+#endif
+#if defined(ESP8266)
+		_secureVersion = 1;
+#endif
+	}
+	DEBUGSYS("Secure store save: %s\r\n", ok ? "ok" : "failed");
+	return ok;
+}
+
+bool CLASS_CORE_SYS::saveSysIdentStore() {
+	_secure.name = _sysConfig.deviceName;
+	_secure.serial = _sysConfig.deviceSerial;
+	return saveSecureStore();
+}
+
+void CLASS_CORE_SYS::loadDeviceIdent(bool fsOk, const String& fsName, const String& fsSerial) {
+	if (_secureLoaded && _secure.name.length() > 0) {
+		// Защищённое хранилище — источник истины (пережило обновление FS/прошивки).
+		_sysConfig.deviceName = _secure.name;
+		_sysConfig.deviceSerial = _secure.serial;
+		// Самолечение зеркала на FS: файл должен совпадать с хранилищем.
+		if (!fsOk || fsName != _secure.name || fsSerial != _secure.serial) {
+			save_configSys();
+		}
 		return;
 	}
 	// Хранилище пусто, повреждено или раздел отсутствует (старая partition table).
@@ -473,6 +581,48 @@ void CLASS_CORE_SYS::loadDeviceIdent(bool fsOk) {
 	// идентичность только что инициализирована/мигрирована в хранилище (единоразово).
 	if (stored || !fsOk) { save_configSys(); }
 }
+
+// ============================================================
+// Защищённое хранилище: Wi-Fi слота 0
+// ============================================================
+
+bool CLASS_CORE_SYS::secureStoreHasWifi() {
+	return _secure.wifiSsid.length() > 0;
+}
+
+bool CLASS_CORE_SYS::getSecureWifi(String& ssid, String& pass) {
+	if (_secure.wifiSsid.length() == 0) { return false; }
+	ssid = _secure.wifiSsid;
+	pass = _secure.wifiPass;
+	return true;
+}
+
+bool CLASS_CORE_SYS::setSecureWifi(const String& ssid, const String& pass) {
+	if (ssid.length() > SECURE_MAX_SSID || pass.length() > SECURE_MAX_WPASS) { return false; }
+	if (ssid == _secure.wifiSsid && pass == _secure.wifiPass) { return false; }
+	_secure.wifiSsid = ssid;
+	_secure.wifiPass = pass;
+	return saveSecureStore();
+}
+
+String CLASS_CORE_SYS::secureStoreStatus() {
+#if defined(ESP8266)
+	return String("IDS1 (identity only)");
+#endif
+#if defined(ESP32)
+	String s = "none";
+	if (_secureVersion == 2)      { s = "IDS2"; }
+	else if (_secureVersion == 1) { s = "IDS1"; }
+	s += ", auth=";
+	if (!_secure.authStored)    { s += "no"; }
+	else if (_secure.authEnabled) { s += "on"; }
+	else                        { s += "off"; }
+	s += ", wifi=";
+	s += _secure.wifiSsid.length() > 0 ? "yes" : "no";
+	return s;
+#endif
+}
+
 
 bool CLASS_CORE_SYS::save_configSys() {
 	DEBUGSYS("Save config SYSTEM\r\n");

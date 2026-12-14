@@ -26,6 +26,11 @@
 #define WIFI_CONFIG_FILE3           "/config_wifi3.json"
 #define WIFI_CONFIG_SYS             "/config_wifi.json"
 
+// Плейсхолдеры дефолтного конфига слота (в защищённое хранилище не пишутся).
+#define WIFI_DEFAULT_SSID           "YOUR_DEFAULT_WIFI_SSID"
+#define WIFI_DEFAULT_PASS           "YOUR_DEFAULT_WIFI_PASSWD"
+
+
 // Пауза между повторными сканами, когда сеть не находится и AP выключена (сек)
 #define WIFI_RESCAN_PAUSE_SEC       20
 // Бюджет попытки подключения, если scanTime <= 0 (сек)

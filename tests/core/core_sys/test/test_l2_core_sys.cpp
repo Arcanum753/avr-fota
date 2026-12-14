@@ -3,7 +3,8 @@
 #include "../../../../src/core_sys/eertos.cpp"
 #include "../../../../src/core_sys/common_module.cpp"
 #include "../../../../src/core_terminal/common_module.cpp"
-#include "../../../../src/core_sys/ident_store.cpp"
+#include "../../../../src/core_sys/secure_store_codec.cpp"
+#include "../../../../src/core_sys/secure_store.cpp"
 
 #include "../../../../src/core_json/core_json.cpp"
 #include "../../../../src/core_json/core_json_engine.cpp"
@@ -187,46 +188,141 @@ static void test_eertos_del_timer(void) {
 }
 
 // ============================================================
-// L2: ident_store
+// L2: защищённое хранилище (ESP8266 — EEPROM, формат IDS1)
 // ============================================================
-static void test_ident_load_empty(void) {
+static void test_secure_store_empty(void) {
     EEPROM.mockWipe();
-    String name = "x", serial = "y";
-    TEST_ASSERT_FALSE(identStoreLoad(name, serial));
+    strSecureStore rec;
+    TEST_ASSERT_FALSE(secureStoreLoad(rec));
 }
 
-static void test_ident_roundtrip(void) {
+static void test_secure_store_legacy_roundtrip(void) {
     EEPROM.mockWipe();
-    TEST_ASSERT_TRUE(identStoreSave("Device-1", "SN-12345"));
-    String name, serial;
-    TEST_ASSERT_TRUE(identStoreLoad(name, serial));
-    TEST_ASSERT_EQUAL_STRING("Device-1", name.c_str());
-    TEST_ASSERT_EQUAL_STRING("SN-12345", serial.c_str());
+    strSecureStore rec;
+    rec.name = "Device-1";
+    rec.serial = "SN-12345";
+    TEST_ASSERT_TRUE(secureStoreSave(rec));
+    strSecureStore out;
+    uint8_t ver = 0;
+    TEST_ASSERT_TRUE(secureStoreLoad(out, &ver));
+    TEST_ASSERT_EQUAL_UINT8(1, ver);            // ESP8266: в секторе только IDS1
+    TEST_ASSERT_EQUAL_STRING("Device-1", out.name.c_str());
+    TEST_ASSERT_EQUAL_STRING("SN-12345", out.serial.c_str());
+    TEST_ASSERT_FALSE(out.authStored);
+    TEST_ASSERT_EQUAL_STRING("", out.wifiSsid.c_str());
 }
 
-static void test_ident_max_length(void) {
+static void test_secure_store_max_length(void) {
     EEPROM.mockWipe();
-    String n63;
-    for (int i = 0; i < IDENT_MAX_NAME; i++) n63 += 'n';
-    TEST_ASSERT_TRUE(identStoreSave(n63, "s"));
-    String tooLong = n63 + "x";
-    TEST_ASSERT_FALSE(identStoreSave(tooLong, "s"));
+    strSecureStore rec;
+    for (int i = 0; i < IDENT_MAX_NAME; i++) rec.name += 'n';
+    rec.serial = "s";
+    TEST_ASSERT_TRUE(secureStoreSave(rec));
+    rec.name += "x";
+    TEST_ASSERT_FALSE(secureStoreSave(rec));
 }
 
-static void test_ident_crc_detects_corruption(void) {
+static void test_secure_store_crc_detects_corruption(void) {
     EEPROM.mockWipe();
-    TEST_ASSERT_TRUE(identStoreSave("name", "serial"));
-    EEPROM.mockCorrupt(12, (uint8_t)('X'));
-    String name, serial;
-    TEST_ASSERT_FALSE(identStoreLoad(name, serial));
+    strSecureStore rec;
+    rec.name = "name";
+    rec.serial = "serial";
+    TEST_ASSERT_TRUE(secureStoreSave(rec));
+    EEPROM.mockCorrupt(SECURE_STORE_HEADER_LEN, (uint8_t)('X'));
+    strSecureStore out;
+    TEST_ASSERT_FALSE(secureStoreLoad(out));
 }
 
-static void test_ident_erase(void) {
+static void test_secure_store_erase(void) {
     EEPROM.mockWipe();
-    identStoreSave("name", "serial");
-    TEST_ASSERT_TRUE(identStoreErase());
-    String name, serial;
-    TEST_ASSERT_FALSE(identStoreLoad(name, serial));
+    strSecureStore rec;
+    rec.name = "name";
+    rec.serial = "serial";
+    TEST_ASSERT_TRUE(secureStoreSave(rec));
+    TEST_ASSERT_TRUE(secureStoreErase());
+    TEST_ASSERT_FALSE(secureStoreLoad(rec));
+}
+
+// ============================================================
+// L1: кодек IDS2 (полный набор полей)
+// ============================================================
+static void test_secure_codec_ids2_roundtrip(void) {
+    uint8_t buf[SECURE_STORE_SIZE];
+    strSecureStore rec;
+    rec.name = "esp32-1";
+    rec.serial = "A1B2C";
+    rec.authStored = true;
+    rec.authEnabled = true;
+    rec.authUser = "admin";
+    rec.authPass = "Secret123";
+    rec.authSecQ = "question?";
+    rec.authSecA = "answer!";
+    rec.wifiSsid = "MyNet";
+    rec.wifiPass = "wifi-pass";
+    size_t n = secureStoreEncode(rec, buf, sizeof(buf));
+    TEST_ASSERT_GREATER_THAN(0, n);
+
+    strSecureStore out;
+    TEST_ASSERT_TRUE(secureStoreDecode(buf, n, out));
+    TEST_ASSERT_EQUAL_STRING("esp32-1", out.name.c_str());
+    TEST_ASSERT_EQUAL_STRING("A1B2C", out.serial.c_str());
+    TEST_ASSERT_TRUE(out.authStored);
+    TEST_ASSERT_TRUE(out.authEnabled);
+    TEST_ASSERT_EQUAL_STRING("admin", out.authUser.c_str());
+    TEST_ASSERT_EQUAL_STRING("Secret123", out.authPass.c_str());
+    TEST_ASSERT_EQUAL_STRING("question?", out.authSecQ.c_str());
+    TEST_ASSERT_EQUAL_STRING("answer!", out.authSecA.c_str());
+    TEST_ASSERT_EQUAL_STRING("MyNet", out.wifiSsid.c_str());
+    TEST_ASSERT_EQUAL_STRING("wifi-pass", out.wifiPass.c_str());
+}
+
+static void test_secure_codec_checks(void) {
+    uint8_t buf[SECURE_STORE_SIZE];
+    strSecureStore rec;
+    rec.name = "dev";
+    rec.wifiSsid = "ssid";
+
+    size_t n = secureStoreEncode(rec, buf, sizeof(buf));
+    TEST_ASSERT_GREATER_THAN(0, n);
+
+    // Битая CRC
+    buf[n - 1] ^= 0xFF;
+    strSecureStore out;
+    TEST_ASSERT_FALSE(secureStoreDecode(buf, n, out));
+
+    // Обрезанная запись
+    n = secureStoreEncode(rec, buf, sizeof(buf));
+    TEST_ASSERT_FALSE(secureStoreDecode(buf, n - 1, out));
+
+    // Неверная версия
+    n = secureStoreEncode(rec, buf, sizeof(buf));
+    buf[4] = 0x7F;
+    TEST_ASSERT_FALSE(secureStoreDecode(buf, n, out));
+
+    // Неизвестный ключ пропускается (запись расширяема)
+    n = secureStoreEncode(rec, buf, sizeof(buf));
+    buf[SECURE_STORE_HEADER_LEN] = 99;
+    uint32_t crc = ns_core_sys::identCrcSkip(buf, n, 8, 4);
+    buf[8] = (uint8_t)(crc & 0xFF);
+    buf[9] = (uint8_t)((crc >> 8) & 0xFF);
+    buf[10] = (uint8_t)((crc >> 16) & 0xFF);
+    buf[11] = (uint8_t)((crc >> 24) & 0xFF);
+    TEST_ASSERT_TRUE(secureStoreDecode(buf, n, out));
+    TEST_ASSERT_EQUAL_STRING("", out.name.c_str());
+    TEST_ASSERT_EQUAL_STRING("ssid", out.wifiSsid.c_str());
+}
+
+static void test_secure_codec_legacy_interop(void) {
+    uint8_t buf[SECURE_STORE_SIZE];
+    strSecureStore rec;
+    rec.name = "old";
+    rec.serial = "42";
+    size_t n = secureStoreEncodeLegacy(rec, buf, sizeof(buf));
+    TEST_ASSERT_GREATER_THAN(0, n);
+    strSecureStore out;
+    TEST_ASSERT_TRUE(secureStoreDecodeLegacy(buf, n, out));
+    TEST_ASSERT_EQUAL_STRING("old", out.name.c_str());
+    TEST_ASSERT_EQUAL_STRING("42", out.serial.c_str());
 }
 
 // ============================================================
@@ -662,11 +758,14 @@ int main(int, char**) {
     RUN_TEST(test_eertos_timer_idempotent_by_pointer);
     RUN_TEST(test_eertos_timer_reschedule);
     RUN_TEST(test_eertos_del_timer);
-    RUN_TEST(test_ident_load_empty);
-    RUN_TEST(test_ident_roundtrip);
-    RUN_TEST(test_ident_max_length);
-    RUN_TEST(test_ident_crc_detects_corruption);
-    RUN_TEST(test_ident_erase);
+    RUN_TEST(test_secure_store_empty);
+    RUN_TEST(test_secure_store_legacy_roundtrip);
+    RUN_TEST(test_secure_store_max_length);
+    RUN_TEST(test_secure_store_crc_detects_corruption);
+    RUN_TEST(test_secure_store_erase);
+    RUN_TEST(test_secure_codec_ids2_roundtrip);
+    RUN_TEST(test_secure_codec_checks);
+    RUN_TEST(test_secure_codec_legacy_interop);
     RUN_TEST(test_time_helpers);
     RUN_TEST(test_time_register_duplicate_overflow);
     RUN_TEST(test_time_tick_first_and_switch);

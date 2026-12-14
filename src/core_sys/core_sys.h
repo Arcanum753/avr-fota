@@ -18,6 +18,7 @@
 
 
 #include "core_sys_types.h"
+#include "secure_store_types.h"
 
 
 const char Page_IndexRefresh[] = R"=====(
@@ -51,6 +52,13 @@ public:
     void defaultConfigSys();
     bool save_configSys();
     bool saveSysIdentStore();
+
+    // --- Защищённое хранилище (раздел sysid / EEPROM) ---
+    // SSID и пароль слота 0 Wi-Fi: защищённая копия — источник истины.
+    bool   secureStoreHasWifi();
+    bool   getSecureWifi(String& ssid, String& pass);
+    bool   setSecureWifi(const String& ssid, const String& pass);
+    String secureStoreStatus();     // строка для терминала/страницы
 
     // --- Информация о системе ---
     String getResetReason();
@@ -119,11 +127,18 @@ private:
 
     // Конфиг системы и identity
     bool load_config_Sys();
-    void loadDeviceIdent(bool fsOk);
+    void loadDeviceIdent(bool fsOk, const String& fsName, const String& fsSerial);
+
+    // Защищённое хранилище (secure_store.cpp)
+    bool loadSecureStore();
+    bool saveSecureStore();
 
     // HTTP-авторизация
     bool loadHTTPAuth();
     bool saveHTTPAuth();
+    bool loadHTTPAuthFile();        // legacy /secret.json (ESP8266 + миграция ESP32)
+    bool saveHTTPAuthFile();
+    void removeHTTPAuthFile();      // удаление legacy-файла после миграции (ESP32)
 
     // Веб-обработчики
     void html_send_chipinfo(AsyncWebServerRequest *request);
@@ -148,6 +163,9 @@ protected:
 #endif
     strSysConfig                _sysConfig;
     strHTTPAuth                 _httpAuth;
+    strSecureStore              _secure;
+    bool                        _secureLoaded = false;
+    uint8_t                     _secureVersion = 0;   // 2 — IDS2, 1 — IDS1, 0 — нет
 
     bool     _fsVersionCached = false;
     bool     _fsVersionValid = false;
