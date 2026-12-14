@@ -85,6 +85,8 @@ class  CLASS_CORE_WIFI    {
     bool load_configWifi(int _in);
     bool save_configWifi(int _in);
     void defaultConfigWifi(int _in);
+    void defaultConfigWifiValues();        // только RAM (без записи файла)
+    void applySecureWifiConfig();          // слот 0 ← защищённое хранилище (ESP32)
     bool load_configWifiSys();
     bool save_configWifiSys();
     bool saveModeConfig();                 // сохранить только busmode

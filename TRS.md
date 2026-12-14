@@ -198,13 +198,14 @@
 **Каталог:** `src/core_sys/` · **Класс:** `CLASS_CORE_SYS` · **Объект:** `core_sys`
 **`[registry]`:** `object=core_sys`, `define=CORE_SYS`, `namespace=system`, `web=1`, `loop=0`, `res=1`, `prio=85`.
 
-**Назначение:** идентичность устройства (имя/серийник в NVRAM), `config_sys.json`, HTTP-аутентификация и восстановление доступа (`secret.json`), информация о системе (причина сброса, chipinfo, about), централизованное чтение версии ФС (`_version_fs.json`), источник hostname для mDNS.
+**Назначение:** идентичность устройства (имя/серийник в защищённом хранилище), `config_sys.json`, HTTP-аутентификация и восстановление доступа (защищённое хранилище на ESP32, `secret.json` на ESP8266), Wi-Fi слот 0 (SSID+пароль) на ESP32, информация о системе (причина сброса, chipinfo, about), централизованное чтение версии ФС (`_version_fs.json`), источник hostname для mDNS.
 
 **Функциональные требования:**
-- FR-CORE-SYS-1: Хранить имя и серийный номер в NVRAM (`ident_store`) с CRC-контролем (`identCrcSkip`), лимит поля 63 байта.
-- FR-CORE-SYS-2: Загружать/сохранять `config_sys.json` (`deviceName`, `deviceSerial`).
-- FR-CORE-SYS-3: Загружать/сохранять `secret.json` (`auth`, `user`, `pass`, `secq`, `seca`), включая HTTP Basic-аутентификацию (`checkAuth`, `httpAuthEnabled`).
-- FR-CORE-SYS-4: Поддерживать восстановление доступа без авторизации: `GET /recover`, `GET /recover/status`, `POST /recover/reset` (проверка секретного ответа).
+- FR-CORE-SYS-1: Хранить имя и серийный номер в защищённой энергонезависимой области (`secure_store`, формат `IDS2` на ESP32 / `IDS1` на ESP8266) с CRC-контролем, лимит поля 63 байта. Область не стирается при обновлении прошивки/FS; `config_sys.json` — зеркало.
+- FR-CORE-SYS-2: Загружать/сохранять `config_sys.json` (`deviceName`, `deviceSerial`), самолечение зеркала по данным хранилища.
+- FR-CORE-SYS-3: Загружать/сохранять данные авторизации (`auth`, `user`, `pass`, `secq`, `seca`) в защищённом хранилище (ESP32, с однократной миграцией и удалением `/secret.json`) или в `secret.json` (ESP8266), включая HTTP Basic-аутентификацию (`checkAuth`, `httpAuthEnabled`).
+- FR-CORE-SYS-4: Поддерживать восстановление доступа без авторизации: `GET /recover`, `GET /recover/status`, `POST /recover/reset` (проверка секретного ответа). Подмаршруты регистрируются до `/recover` (prefix-matching библиотеки).
+- FR-CORE-SYS-4a: Хранить SSID+пароль Wi-Fi слота 0 в защищённом хранилище (ESP32) как одно целое; хранилище — источник истины, `/config_wifi0.json` — зеркало.
 - FR-CORE-SYS-5: Предоставлять информацию о системе: причина сброса, chipinfo, about (`serialShowAbout`), значения (`/system/infovalues`).
 - FR-CORE-SYS-6: Централизованно читать и кэшировать `/_version_fs.json` (`getFsVersionStr`, `getFsVersion`, `invalidateFsVersionCache`).
 - FR-CORE-SYS-7: Заполнять `ctx.hostname`/`ctx.password` до инициализации `core_wifi` и mDNS.

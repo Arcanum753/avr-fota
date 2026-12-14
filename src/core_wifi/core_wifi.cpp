@@ -51,6 +51,7 @@ void CLASS_CORE_WIFI::begin(fs::LittleFSFS* fs)
 	if (!load_configWifi(1)) { defaultConfigWifi(1); _apConfig.APenable = true; 	}
 	if (!load_configWifi(0)) { defaultConfigWifi(0); _apConfig.APenable = true;		}
 	if (!load_configWifiSys()) { defaultConfigWifiSys(); }
+	applySecureWifiConfig();
 	scanTime = _wifiScanTime * MINUTES;
 	DEBUG_CORE_WIFI("_strWifis[0] %s\r\n", _strWifi0);
 	DEBUG_CORE_WIFI("_strWifis[1] %s\r\n", _strWifi1);
@@ -678,7 +679,17 @@ bool CLASS_CORE_WIFI::save_configWifi(int _in) {
 	snprintf(filename, sizeof(filename), "/%s%d.json", WIFI_CONFIG_FILE_NAME, _in);
 	// Синхронизируем in-memory SSID слота: scanWifi() сравнивает по _strWifiN,
 	// иначе новый SSID подхватится только после перезагрузки.
-	if (_in == 0)  { snprintf(_strWifi0, sizeof(_strWifi0), "%s", _wifiConfig.ssid.c_str()); _wifiFailCount[0] = 0; }
+	if (_in == 0)  {
+		snprintf(_strWifi0, sizeof(_strWifi0), "%s", _wifiConfig.ssid.c_str());
+		_wifiFailCount[0] = 0;
+#if defined(ESP32)
+		// Слот 0 дублируется в защищённом хранилище (источник истины).
+		// Дефолтная заглушка в него не попадает; запись идёт только при изменении пары.
+		if (_wifiConfig.ssid.length() > 0 && _wifiConfig.ssid != WIFI_DEFAULT_SSID) {
+			core_sys.setSecureWifi(_wifiConfig.ssid, _wifiConfig.password);
+		}
+#endif
+	}
 	if (_in == 1)  { snprintf(_strWifi1, sizeof(_strWifi1), "%s", _wifiConfig.ssid.c_str()); _wifiFailCount[1] = 0; }
 	if (_in == 2)  { snprintf(_strWifi2, sizeof(_strWifi2), "%s", _wifiConfig.ssid.c_str()); _wifiFailCount[2] = 0; }
 	if (_in == 3)  { snprintf(_strWifi3, sizeof(_strWifi3), "%s", _wifiConfig.ssid.c_str()); _wifiFailCount[3] = 0; }
@@ -686,10 +697,33 @@ bool CLASS_CORE_WIFI::save_configWifi(int _in) {
 	                                      _wifiConfig.ip, _wifiConfig.netmask, _wifiConfig.gateway, _wifiConfig.dns);
 }
 
+// Применение защищённой пары SSID/пароль слота 0 (ESP32).
+// Защищённая область — источник истины: при расхождении с файлом
+// перезаписываем слот в RAM и лечим зеркало /config_wifi0.json.
+// Если хранилище пусто, а в файле есть реальный SSID — однократно
+// переносим пару в защищённую область.
+void CLASS_CORE_WIFI::applySecureWifiConfig() {
+#if defined(ESP32)
+	String ssid, pass;
+	if (core_sys.getSecureWifi(ssid, pass)) {
+		if (_wifiConfig.ssid != ssid || _wifiConfig.password != pass) {
+			_wifiConfig.ssid = ssid;
+			_wifiConfig.password = pass;
+			// setSecureWifi внутри save_configWifi вернёт false (значения равны хранилищу).
+			save_configWifi(0);
+		}
+		return;
+	}
+	if (_wifiConfig.ssid.length() > 0 && _wifiConfig.ssid != WIFI_DEFAULT_SSID) {
+		core_sys.setSecureWifi(_wifiConfig.ssid, _wifiConfig.password);
+	}
+#endif
+}
+
 void CLASS_CORE_WIFI::defaultConfigWifi(int _in) {
 	// DEFAULT CONFIG
-	_wifiConfig.ssid 		= "YOUR_DEFAULT_WIFI_SSID";
-	_wifiConfig.password 	= "YOUR_DEFAULT_WIFI_PASSWD";
+	_wifiConfig.ssid 		= WIFI_DEFAULT_SSID;
+	_wifiConfig.password 	= WIFI_DEFAULT_PASS;
 	_wifiConfig.dhcp 		= 1;
 	_wifiConfig.ip 			= IPAddress(192, 168, 1, 4);
 	_wifiConfig.netmask 	= IPAddress(255, 255, 255, 0);

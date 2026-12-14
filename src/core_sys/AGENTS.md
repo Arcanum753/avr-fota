@@ -1,20 +1,90 @@
 # core_sys — ядро системы
 
 > **Ядровый модуль.** Компилируется всегда. Владеет идентичностью устройства,
-> `config_sys.json`, HTTP-аутентификацией/восстановлением, информацией о системе и
-> **подсистемой виртуального времени**.
+> `config_sys.json`, защищённым энергонезависимым хранилищем, HTTP-аутентификацией/
+> восстановлением, информацией о системе и **подсистемой виртуального времени**.
 
 - **Файлы:** `core_sys.h`, `core_sys_types.h`, `core_sys.cpp` (шаблон), `core_sys_engine.cpp`
   (инфо/FS-версия), `core_sys_time.cpp` (виртуальное время), `common_module.*`,
-  `ident_store.*`, `eertos.*`
+  `secure_store_types.h`, `secure_store_codec.*`, `secure_store.*`, `eertos.*`
 - **Registry:** `object=core_sys`, `namespace=system` (для `system.*`), `res=1`
 
 ## Назначение
 
-- Идентичность (имя/серийник в NVRAM), `config_sys.json`, `secret.json`.
-- HTTP-аутентификация и восстановление (`/recover*`).
+- Идентичность (имя/серийник в защищённом хранилище), `config_sys.json`.
+- HTTP-аутентификация и восстановление (`/recover*`); на ESP32 логин/пароль и
+  контрольный вопрос/ответ хранятся в защищённом хранилище, на ESP8266 — в `/secret.json`.
 - Информация о системе (причина сброса, chipinfo, about), кэш версии FS.
 - Хранилище EERTOS (`eertos.*`) — кооперативный планировщик.
+
+## Защищённое хранилище (secure store)
+
+Энергонезависимая область, которая **не стирается** при обновлении прошивки и при
+перезаписи/очистке файловой системы. Источник истины для идентичности, HTTP-auth и
+Wi-Fi слота 0.
+
+| Платформа | Область | Формат | Что хранится |
+|---|---|---|---|
+| ESP32 | data-раздел `sysid` (0x3FE000, 4 КБ) из `partitions_esp32.csv` | `IDS2` | имя, серийник, auth-блок (user/pass/secq/seca), SSID+пароль слота 0 |
+| ESP8266 | EEPROM-сектор в конце flash | `IDS1` (legacy) | только имя/серийник |
+
+Формат `IDS2` (рабочий буфер 1 КБ, `SECURE_STORE_SIZE`):
+
+```
+[0..3]   magic "IDS2"
+[4]      версия записи (2)
+[5]      флаги: bit0 — auth включён, bit1 — есть Wi-Fi-пара, bit2 — auth-блок захвачен
+[6..7]   длина TLV-области (uint16 LE)
+[8..11]  CRC32 (LE; по всей записи, поле CRC пропускается)
+[12...]  TLV: ключ (1 Б), длина (1 Б), данные
+```
+
+Ключи TLV (`SECURE_KEY_*`, `secure_store_types.h`): `1` name, `2` serial, `3` user,
+`4` pass, `5` secq, `6` seca, `7` Wi-Fi SSID, `8` Wi-Fi пароль. Лимиты полей —
+`IDENT_MAX_*`/`SECURE_MAX_*`. Запись защищена CRC32; при несовпадении/повреждении
+хранилище считается пустым. `IDS1` читается как legacy-запись; первое сохранение
+переводит её в `IDS2`.
+
+**Флаг `SECURE_FLAG_AUTH_BLOCK` (bit2).** Отделяет «auth-блок уже захвачен» от
+«auth включён»: после `auth reset`/`/recover/reset` поля user/pass пусты, auth выключен,
+но блок остаётся в записи. Без флага повторный старт снова считал бы `/secret.json`
+(которого уже нет) и терял контрольный вопрос/ответ.
+
+**Приоритет и зеркала.** Хранилище — источник истины; файлы `/config_sys.json` и
+`/config_wifi0.json` — зеркала. При расхождении на старте зеркало перезаписывается
+(`loadDeviceIdent`, `applySecureWifiConfig`). Серийник-заглушка (`""`/`"000"`) на новом
+устройстве заменяется дефолтом платформы и сохраняется в хранилище.
+
+**Миграция.** Если auth-блока в хранилище нет, `loadHTTPAuth()` однократно читает
+legacy `/secret.json`, пишет его в хранилище и **удаляет файл**. На ESP32 `/secret.json`
+больше не создаётся и не читается постоянно (в бэкапы `otasyncer-server` auth не
+попадает). Условие восстановления auth из хранилища — наличие auth-блока
+(`authStored`), а не пустые user/pass.
+
+**Лог `no permits for creation` на ESP32.** На каждом старте в serial-лог попадает одна
+безвредная строка `open(): /littlefs/secret.json does not exist, no permits for creation`.
+Её даёт `removeHTTPAuthFile()` → `_fs->exists(SECRET_FILE)` (в `LittleFS` `exists()`
+реализован через `open(path, "r", false)`, который логирует отсутствие файла); файл при
+этом не создаётся. Проверять наличие через `exists()` до `open()` смысла нет — лог
+выдаёт сам `exists()`.
+
+**Wi-Fi слота 0.** Пара SSID+пароль хранится как одно целое: `getSecureWifi()`/
+`setSecureWifi()`. `applySecureWifiConfig()` вызывается в `core_wifi::begin()` после
+загрузки слотов, переносит пару в RAM/слот 0 и лечит зеркало; если хранилище пусто, а в
+`/config_wifi0.json` есть реальный SSID — однократно переносит пару в хранилище.
+Дефолтная заглушка (`WIFI_DEFAULT_SSID` = `YOUR_DEFAULT_WIFI_SSID`) не пишется.
+`save_configWifi(0)` пишет пару в хранилище только при её изменении.
+
+**Сохранение.** `saveSecureStore()` выполняет read-modify-write всей записи под
+`SysLockGuard` (auth/identity/Wi-Fi приходят и из задачи `AsyncTCP`). Атомарной
+журнализации нет: пишется один блок размером с запись.
+
+**Шифрование не применяется** (по требованию): отдельный раздел защищает от стирания
+FS и обновления прошивки, но не от физического чтения flash.
+
+**Диагностика.** Терминал `sys` — строка `Store: IDS2, auth=on, wifi=yes`;
+`/system/devconf` — поле `store`; на ESP8266 `secureStoreStatus()` возвращает
+`"IDS1 (identity only)"`. Стирание — `secureStoreErase()` (в UI/терминале не выведено).
 
 ## Виртуальное время системы
 
@@ -167,6 +237,15 @@ core_sys.addTimeSource("ntp", 100, ntpGetTime, nullptr, ntpStatus);
 
 Все под `checkAuth`.
 
+### Маршруты `/recover*`
+
+`/recover`, `/recover/status`, `/recover/reset` — **публичные** (без `checkAuth`; пароль
+забыт). `AsyncCallbackWebHandler::canHandle()` считает URI `_uri` префиксом и для
+подпутей (`request->url().startsWith(_uri + "/")`), поэтому подмаршруты
+(`/recover/status`, `/recover/reset`) должны регистрироваться **до** `"/recover"`:
+иначе GET `/recover/status` перехватывается файловым обработчиком `/recover` и отдаёт
+страницу вместо CVT-ответа (симптом на стенде 2026-12-14).
+
 ## Слоистая структура
 
 - `core_sys_types.h` — define'ы/типы (в т.ч. `strTimeSource`, `TimeGetFn/TimeSetFn/TimeStatusFn`).
@@ -175,6 +254,9 @@ core_sys.addTimeSource("ntp", 100, ntpGetTime, nullptr, ntpStatus);
   `web_Init`.
 - `core_sys_engine.cpp` — информация о системе, FS-версия.
 - `core_sys_time.cpp` — реестр источников, `timeTick`, конфиг, bus-функции, web-обработчики.
+- `secure_store_types.h` — лимиты, ключи/флаги `IDS2`, `strSecureStore`.
+- `secure_store_codec.*` — сборка/разбор `IDS2`/`IDS1`, CRC32 (чистые функции).
+- `secure_store.*` — чтение/запись/стирание flash-раздела (ESP32) или EEPROM (ESP8266).
 - `common_module.*` — `ns_core_sys`: `isAdminPassValid`, `identCrcSkip`, `timeSelectActive`,
   `timeCsvNames`, `timeParseTz`, `timeFormatNowStr`, `timeSelectBackJump`.
 
@@ -182,7 +264,9 @@ core_sys.addTimeSource("ntp", 100, ntpGetTime, nullptr, ntpStatus);
 
 - L1/L2 — `tests/core/core_sys/test/test_l2_core_sys.cpp` (единый TU), прелюдия
   `override_prelude_core_sys.h`, реальные `core_state`/`core_task`/`core_json`/`common/Time.cpp`.
-- L4 — `tests/core/core_sys/http_api/test_time_api.py`.
+- L1 хранилища — `test_secure_codec_*` (roundtrip `IDS2`, CRC/битые записи, чтение `IDS1`)
+  и `test_secure_store_*` (load/save/erase, приоритет хранилища над зеркалом, Wi-Fi-пара).
+- L4 — `tests/core/core_sys/http_api/test_time_api.py`; `/recover` и `/recover/status` — `test_sys_api.py`.
 - Гейт покрытия: `core_sys_time.cpp` и `core_sys/common_module.cpp` ≥80% (пофайлово).
 - L1 терминала: `ns_core_sys::terminalValidateIdent`, `terminalValidateAuthUser`,
   `ns_core_terminal` helpers (в том же `test_l2_core_sys.cpp`).

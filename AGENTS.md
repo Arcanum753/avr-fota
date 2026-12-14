@@ -81,7 +81,7 @@
 
 | Модуль | Каталог | Назначение |
 |--------|-----------|---------|
-| `core_sys` | `src/core_sys/` | Ядро системы: идентичность (имя/серийник устройства, хранилище в NVRAM), `config_sys.json`, HTTP-аутентификация/восстановление (`secret.json`), информация о системе (причина сброса, chipinfo, about), централизованное чтение версии FS (`_version_fs.json`), **подсистема виртуального времени** (реестр источников, `time.*`, TZ/DST, `config_time.json`), EERTOS |
+| `core_sys` | `src/core_sys/` | Ядро системы: идентичность (имя/серийник) в **защищённом хранилище** (`IDS2`, раздел `sysid` на ESP32; на ESP8266 — EEPROM `IDS1`), `config_sys.json`, HTTP-аутентификация/восстановление (логин/пароль и `secq`/`seca` — тоже в защищённом хранилище на ESP32; на ESP8266 — `secret.json`), Wi-Fi слот 0 (SSID+пароль) на ESP32, информация о системе (причина сброса, chipinfo, about), централизованное чтение версии FS (`_version_fs.json`), **подсистема виртуального времени** (реестр источников, `time.*`, TZ/DST, `config_time.json`), EERTOS |
 | `core_fs` | `src/core_fs/` | Файловая система: страница **Filesystem**, HTTP API `/fs/*` (info/list/download/create/mkdir/rename/delete/upload), без редактора; используется `otasyncer-server` для снимков настроек. Не публикуется в resource-bus/макросах |
 | `core_wifi` | `src/core_wifi/` | Wi-Fi клиент/AP, управление 4 профилями, сканирование |
 | `core_ntp` | `src/core_ntp/` | NTP-клиент с 3 серверами (основной + 2 запасных); **источник времени** для `core_sys` (namespace `ntp`, read-only) |
@@ -572,7 +572,7 @@ on("wifi.just_connected", function(ev) e7.speed(40) end)
 | `config_sys.json` | `core_sys/web/` | Имя устройства, серийный номер |
 | `config_ntp.json` | `core_ntp/web/` | Адреса NTP-серверов, часовой пояс, переход на летнее время |
 | `config_wifi0-3.json` | `core_wifi/web/` | 4 профиля Wi-Fi (SSID, пароль, DHCP/статический IP) |
-| `secret.json` | `core_sys/web/` | Логин/пароль HTTP-аутентификации (скрыт из браузера FS) |
+| `secret.json` | `core_sys/web/` | Логин/пароль HTTP-аутентификации (**только ESP8266**; на ESP32 auth/secq/seca живут в защищённом хранилище `IDS2`, файл не создаётся; скрыт из браузера FS) |
 | `page_head.html` | `core_web/web/` | HTML-шаблон главной страницы устройства (с маркером меню) |
 | `config_prog.json` | `module_program/module_prog/web/` | Конфиг проекта программатора (чип, имя проекта) |
 | `config_udp.json` | `module_udp/web/` | Конфиг UDP-модуля |
@@ -773,13 +773,15 @@ avr-fota/
 │   ├── main.h/cpp            # Точка входа (setup/loop), общие для проекта define
 │   ├── debug.h / debug_prefix.cpp # Отладочные макросы логирования + DBG_MOD
 │   ├── mod_context.h         # Контекст инициализации модулей (fs, hostname, password)
-│   ├── core_sys/             # Ядро системы: идентичность/аутентификация/конфиг + информация о системе (CLASS_CORE_SYS)
-│   │   ├── core_sys.h/cpp    # CLASS_CORE_SYS: config_sys.json, secret.json, hostname, FS-version
-│   │   ├── common_module.h/cpp # ns_core_sys: isAdminPassValid, identCrcSkip
-│   │   ├── ident_store.h/cpp # Идентичность в NVRAM (имя/серийник)
+│   ├── core_sys/             # Ядро системы: защищённое хранилище/аутентификация/конфиг + инфо (CLASS_CORE_SYS)
+│   │   ├── core_sys.h/cpp    # CLASS_CORE_SYS: config_sys.json, auth, hostname, FS-version
+│   │   ├── common_module.h/cpp # ns_core_sys: isAdminPassValid, identCrcSkip, time-хелперы
+│   │   ├── secure_store_types.h # Лимиты/ключи/флаги IDS2, strSecureStore
+│   │   ├── secure_store_codec.* # Сборка/разбор IDS2/IDS1, CRC32
+│   │   ├── secure_store.*    # Защищённая область: раздел sysid (ESP32) / EEPROM IDS1 (ESP8266)
 │   │   ├── eertos.h/cpp      # Кооперативный планировщик задач
 │   │   └── web/              # Системные страницы: system.html, recover.html, 404.html,
-│   │                         #   config_sys.json, secret.json
+│   │                         #   config_sys.json, secret.json (только ESP8266)
 │   ├── core_fs/             # ФС: страница Filesystem + API /fs/* (без редактора, без macros/ресурсов)
 │   │   ├── core_fs.h/cpp    # CLASS_CORE_FS: маршруты, upload/download, версия
 │   │   ├── core_fs_engine.* # обход LittleFS, CRUD, info
@@ -1099,4 +1101,81 @@ avr-fota/
   `save_mode` (сейчас все `.mode` sync).
 - **Окружение:** `pio` не в `PATH` при запуске из обычной оболочки; перед сборкой
   выставлять `$env:PATH = "$env:USERPROFILE\.platformio\penv\Scripts;$env:PATH"`.
+
+---
+
+## Сессия 2026-12-14: защищённое хранилище (`sysid`/`IDS2`)
+
+Логин/пароль администратора, `secq`/`seca`, имя/серийник и **Wi-Fi слот 0 (SSID+пароль)**
+перенесены на ESP32 в защищённую энергонезависимую область — data-раздел `sysid`
+(`partitions_esp32.csv`), формат `IDS2` (magic + версия + флаги + CRC32 + TLV).
+Область не стирается при OTA-обновлении прошивки и при перезаписи файловой системы.
+ESP8266 без изменений: EEPROM `IDS1` хранит только имя/серийник, auth — `/secret.json`.
+Формат, флаги и правила миграции — `src/core_sys/AGENTS.md`, раздел «Защищённое хранилище».
+
+### Сделано в коде
+
+- `src/core_sys/secure_store_types.h`, `secure_store_codec.*`, `secure_store.*` (заменили
+  `ident_store.*`): TLV `IDS2`, CRC32, чтение legacy `IDS1`, read-modify-write под
+  `SysLockGuard`. Флаг `SECURE_FLAG_AUTH_BLOCK` отличает «auth-блок захвачен» от
+  «auth включён» (нужен после `auth reset`/`/recover/reset` и для миграции `secret.json`).
+- `core_sys`: `loadSecureStore`/`saveSecureStore`; `loadHTTPAuth`/`saveHTTPAuth` (ESP32 —
+  хранилище с однократной миграцией `/secret.json` и удалением файла; ESP8266 — файл);
+  `loadDeviceIdent` (хранилище — источник истины, самолечение `config_sys.json`);
+  `getSecureWifi`/`setSecureWifi`/`secureStoreHasWifi`/`secureStoreStatus`.
+- `core_wifi`: `applySecureWifiConfig()` в `begin()` (store → слот 0, лечение зеркала,
+  однократный seed из `/config_wifi0.json`); `save_configWifi(0)` пишет пару в store
+  только при изменении; дефолтные заглушки вынесены в `WIFI_DEFAULT_SSID`/`WIFI_DEFAULT_PASS`.
+- UI: `system.html` — строка «Secure store», `wifi.html` — пометка о зеркалировании
+  слота 0; `/system/devconf` и терминал `sys` показывают `Store:`.
+- `python/module_registry_gen.py` не менялся: новые файлы входят в `src_filter` каталога.
+
+### Найдено и исправлено попутно
+
+- **`/recover/status` перехватывался `/recover`.** `AsyncCallbackWebHandler::canHandle()`
+  считает URI префиксом и для подпутей (`url().startsWith(_uri + "/")`), поэтому
+  `/recover` (файловый обработчик) отдавал HTML вместо CVT на `/recover/status`.
+  Подмаршруты `/recover/status` и `/recover/reset` теперь регистрируются до `/recover`.
+
+### Проверено на стенде (ESP32 + STM32F411, COM4)
+
+Сборка `esp32-swd-progclient` (`0.005.20261214_2332`), FS перезаписан `-t uploadfs`
+(образ с пустым `config_wifi0.json`, т.е. имитация обновления/стирания FS), затем
+прошивка обновлена повторно:
+
+- после каждого обновления FS/прошивки `sys`: `Store: IDS2, auth=on, wifi=yes`;
+- Wi-Fi слот 0 (`Pokr8-3`) поднялся без восстановления файлов, `/api/wifi/slot/0`
+  отдаёт ту же пару; `/config_wifi0.json` вылечен из store;
+- `/config_sys.json` вылечен (`esp32_F411`/`D003`), `/secret.json` в FS отсутствует;
+- HTTP-auth работает: без креденшелов `401`, с `admin` — `200`; `/recover/status`
+  отдаёт `recover_q|PetName`;
+- SWD-цель определяется: IDCODE `0x2ba01477` (STM32F411), `/project/chips` — `STM32F411`;
+- проект сохранён (`/project/save?progproj=TestF411&progchip=STM32F411` → 200),
+  `/project/chipinfo?name=STM32F411` отдаёт JSON чипа (без `name` — `500 No chip name provided`);
+- UART-мост (`module_uart2tcp`): TCP `192.168.88.117:3333` непрерывно отдаёт
+  `uptime: MM:SS` с F411 (проверено `tools/tcp_test.ps1`); отправка `HELLO<CR><LF>`
+  (7 Б) увеличивает `u2t_tx` ровно на 7 — оба направления работают;
+- в логе старта на ESP32 остаётся одна строка `... /littlefs/secret.json does not exist,
+  no permits for creation` — это `LittleFSImpl::exists()` в `removeHTTPAuthFile()`
+  (см. `src/core_sys/AGENTS.md`); файл не создаётся.
+
+**Наблюдение (не исправлялось, вне задачи):** `GET /prog/chipstatus` в SWD-субмодуле
+всегда отвечает `status|checking|div` (поле `status` вместо `chipstatus`, результат
+`onChipCheckComplete` не отдаётся). Веб-страницы этот эндпоинт сейчас не вызывают
+(в `web/*.html` нет упоминаний `chipstatus`), поэтому оставлено как есть.
+
+**Не проверено в этой сессии:** автоматическая прошивка F411 через `module_progclient`
+(цикл `downloaded`/`flashed`). Причины: у `module_progclient` не задан `serverAddress`
+(`enabled` выкл.), `otasyncer-server` не запущен и карточки `STM32F411/TestF411` нет;
+готового бинарника `dirtos_stm32f411_v2` нет (нет `.bin/.hex/.elf`, нет arm-toolchain),
+а единственный готовый `.bin` — старый `dirtos_stm32f411` v1 (`12960` Б) без UART-вывода:
+его прошивка затёрла бы стендовую v2-прошивку и сломала демо `uptime:` без возможности
+восстановления. SWD-линк, определение IDCODE и `/project/chipinfo` проверены.
+
+### Тесты и сборки
+
+- L1/L2 `tests/core/core_sys` — 33 PASS (включая `test_secure_codec_*`, `test_secure_store_*`).
+- L3: `TestCore32`, `TestCore8266` — SUCCESS; `esp32-swd-progclient` — SUCCESS + upload.
+- L4 (`test_sys_api.py`) ожиданий по `secret.json` не содержит; `/recover/status` покрыт.
+
 
