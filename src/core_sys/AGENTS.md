@@ -73,7 +73,8 @@ legacy `/secret.json`, пишет его в хранилище и **удаляе
 загрузки слотов, переносит пару в RAM/слот 0 и лечит зеркало; если хранилище пусто, а в
 `/config_wifi0.json` есть реальный SSID — однократно переносит пару в хранилище.
 Дефолтная заглушка (`WIFI_DEFAULT_SSID` = `YOUR_DEFAULT_WIFI_SSID`) не пишется.
-`save_configWifi(0)` пишет пару в хранилище только при её изменении.
+`save_configWifi(0)` (веб) и терминал `wifi set 0 ssid|pass` (через `setSecureWifi()`)
+пишут пару в хранилище только при её изменении.
 
 **Сохранение.** `saveSecureStore()` выполняет read-modify-write всей записи под
 `SysLockGuard` (auth/identity/Wi-Fi приходят и из задачи `AsyncTCP`). Атомарной
