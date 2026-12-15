@@ -1249,7 +1249,12 @@ ESP8266 без изменений: EEPROM `IDS1` хранит только им�
   `prog_status=ok`, `post-reset DHCSR=0x03010000` (`S_HALT=0`); периодический autoFlash
   (check через 60 с, цикл 99 с) — `downloaded` + `flashed ok=true` с корректным `filename`,
   `prog_time=34684` мс, пара `STM32F411/F411Test`, `state=idle`.
-- **Осталось:** ATmega328P — после включения прогнать ISP/autoFlash/отчёты; host-тесты ядра
-  `tests/scripts/run_core.sh` перед релизом.
+- **ATmega328P (2026-12-15, вечер):** стенд на COM4, DHCP `192.168.88.113`, прошивка ESP32
+  `0.010.20261215_2339.0143`; `/prog/flash` `Atmega328P-TestOlolo-5.bin` — 3.5 с,
+  `prog_status=ok`; периодический autoFlash дважды подряд — check через 52/43 с, цикл
+  58.5/49.3 с, `downloaded` + `flashed ok=true` с корректным `filename`, `prog_time=3597/3562` мс,
+  `state=idle`, `lastInstalledVersion=5`, пара `ATmega328P/TestOlolo`.
+- **Осталось:** host-тесты ядра `tests/scripts/run_core.sh` перед релизом (все 4 стенда
+  прошли HIL; офлайн-целей нет).
 
 
