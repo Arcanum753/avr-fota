@@ -1197,4 +1197,30 @@ ESP8266 без изменений: EEPROM `IDS1` хранит только им�
     `auth user admin`, `auth pass Admin12345`) вернуло исходный `IDS2` (identity, auth,
     `secq/seca`, Wi-Fi `Pokr8-3/83pokr83`) и HTTP-доступ `admin/Admin12345` (новые — `401`).
 
+### Сессия 2026-12-15: HIL `module_progclient` + `otasyncer-server` (4 карточки, 4 цели)
+
+- Стенд: `otasyncer-server` на `192.168.88.154:8080`, 4 ESP32 (`esp32-isp-progclient`
+  ATmega328P/`TestOlolo`, `esp32-swd-progclient` STM32F103C8/`F103Test` и
+  STM32F411/`F411Test`, `esp32-rpico-progclient` RP2040/`PicoTest`); `pytest tests` — 14 PASS.
+- Пройдено: манифест/политика `allowTargetProgUpdate`, скачивание+MD5 (`downloaded`),
+  auto_ingest (стабильность/MD5-дедупликация), `checkOnBoot`, периодическая проверка (20 с),
+  autoFlash, `keepVersions=1/2`, чистка FS и `prog_filelist.json`; прошивка всех 4 целей
+  (`prog_status=ok`): ATmega328P `.bin/.hex` v3–v5, RP2040 `.bin` v1–v2 (~6 с),
+  STM32F103C8 `.bin` v2, STM32F411 `.bin` v2 (48.2 с, 0.43 КБ/с).
+- SWD (`src/module_program/submodule_swd/swd.cpp`): добавлен `swd_recover_line()` (line reset
+  + `DP_ABORT=0x1e`) в ветки ошибок `swd_transfer()`/`swd_transfer16()`: ранее после сбоя
+  `DP_RDBUFF` все AP-транзакции шли как `0 0 0` → `Flash write error at 0x08000000`.
+- Найденные дефекты (не исправлялись, внесены в `C:\Users\Sam\Desktop\avr-fota - что осталось.md`):
+  1) `module_progclient::markInstalled` передаёт в `reportEvent("flashed", ...)` ссылку на
+     `pendingFlashFile`, которая обнуляется до отправки → сервер получает пустой `filename`
+     и отвечает 400 (успешные `flashed`-события теряются во всех сборках);
+  2) retry-спам `flashed ok=false`/состояния error при `autoFlashRetryMax=0` и
+     `autoFlashRetry=false` (дедупликация включает `prog_date`/`prog_time`);
+  3) HEX-ветка `flashStep()` в `submodule_swd` не сбрасывает task watchdog (F103 `.hex`
+     104 КБ — минуты и `Task watchdog` reset);
+  4) `_target_ingest_candidate` при равных `mtime` выбирает `.hex` вместо `.bin` (ломает
+     RP2040, которому нужен только `.bin`).
+- Документация обновлена: `src/module_program/AGENTS.md`, `src/module_progclient/AGENTS.md`
+  (env-состав из трёх сборок), `otasyncer-server/AGENTS.md`, этот файл и Desktop-файл плана.
+
 
