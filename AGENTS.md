@@ -1223,4 +1223,29 @@ ESP8266 без изменений: EEPROM `IDS1` хранит только им�
 - Документация обновлена: `src/module_program/AGENTS.md`, `src/module_progclient/AGENTS.md`
   (env-состав из трёх сборок), `otasyncer-server/AGENTS.md`, этот файл и Desktop-файл плана.
 
+### Сессия 2026-12-15 (вечер): починка SWD F103 и HIL-доделка
+
+- **SWD `submodule_swd/swd.cpp`:** `DP_RDBUFF` после posted AP-записи на STM32F1 штатно
+  отвечает одним `ack=2 (WAIT)` и проходит на ретрае. Ошибкой был `swd_recover_line()`
+  (line reset) на WAIT (цель уходила в `ack=7`) и debug-принт на каждый WAIT (625 КБ лога
+  на 71%, замедление ~5×). WAIT вынесен в отдельную ветку (`swd_write(0,32); return false`
+  без line reset), `swd_recover_line()` с `DP_ABORT=0x1e` остался для FAULT/parity.
+- **`prog_swd.cpp` unhalt:** `stm32Fx_unhalt()` писал `SWD_UNHALT` в `DEMCR` вместо `DHCSR`
+  → `C_HALT` не снимался, ядро после `SYSRESETREQ` оставалось в halt. Исправлено; после
+  reset `DHCSR=0x03010000` (`S_HALT=0`).
+- **HEX-прошивка:** `flashStep()` переведён на кооперативный постраничный парсер Intel HEX
+  (`stm32_hex_flush_chunk()`, шаг EERTOS на страницу) — main loop/HTTP не блокируются,
+  WDT не срабатывает. `stm32f1_unlock_erase_flash()` возвращает `bool` и при таймауте 2 с
+  даёт ошибку `Erase timeout`.
+- **HIL F103 (`0.008.20261215_2324.0137`):** `/prog/flash` `.bin` — 39 с, `.hex` — 40 с
+  (0.93 КБ/с), оба `prog_status=ok`; смена пары + `/progclient/check` и периодический
+  autoFlash (check через 58 с, цикл 100.7 с) — `downloaded` + `flashed ok=true` с
+  корректным `filename` дошли, `prog_date` обновился, `lastInstalledVersion=3`.
+  Дефекты 1–3 закрыты; дефект 4 (`_target_ingest_candidate`, `.bin` при равном mtime) —
+  `otasyncer-server` `ca2aa3c`, pytest 15 PASS. Сервер запущен на 8080.
+- **Коммиты:** `module_program` — `3658408`, `4cf6100`; `module_progclient` — docs/HIL.
+- **Осталось:** F411 (`.117`) и ATmega328P (`.114`) — после включения прогнать HIL
+  (`/prog/flash`, autoFlash/отчёты, на F411 проверить `DHCSR` после reset); host-тесты ядра
+  `tests/scripts/run_core.sh` перед релизом.
+
 
