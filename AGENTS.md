@@ -1244,8 +1244,12 @@ ESP8266 без изменений: EEPROM `IDS1` хранит только им�
   Дефекты 1–3 закрыты; дефект 4 (`_target_ingest_candidate`, `.bin` при равном mtime) —
   `otasyncer-server` `ca2aa3c`, pytest 15 PASS. Сервер запущен на 8080.
 - **Коммиты:** `module_program` — `3658408`, `4cf6100`; `module_progclient` — docs/HIL.
-- **Осталось:** F411 (`.117`) и ATmega328P (`.114`) — после включения прогнать HIL
-  (`/prog/flash`, autoFlash/отчёты, на F411 проверить `DHCSR` после reset); host-тесты ядра
+- **F411 (2026-12-15, вечер):** стенд на COM4 получил DHCP `192.168.88.114`, прошивка ESP32
+  `0.009.20261215_2334.0141`; `/prog/flash` `STM32F411-F411Test-2.bin` — 34 с, 0.59 КБ/с,
+  `prog_status=ok`, `post-reset DHCSR=0x03010000` (`S_HALT=0`); периодический autoFlash
+  (check через 60 с, цикл 99 с) — `downloaded` + `flashed ok=true` с корректным `filename`,
+  `prog_time=34684` мс, пара `STM32F411/F411Test`, `state=idle`.
+- **Осталось:** ATmega328P — после включения прогнать ISP/autoFlash/отчёты; host-тесты ядра
   `tests/scripts/run_core.sh` перед релизом.
 
 
