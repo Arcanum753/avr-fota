@@ -1159,10 +1159,10 @@ ESP8266 без изменений: EEPROM `IDS1` хранит только им�
   no permits for creation` — это `LittleFSImpl::exists()` в `removeHTTPAuthFile()`
   (см. `src/core_sys/AGENTS.md`); файл не создаётся.
 
-**Наблюдение (не исправлялось, вне задачи):** `GET /prog/chipstatus` в SWD-субмодуле
-всегда отвечает `status|checking|div` (поле `status` вместо `chipstatus`, результат
-`onChipCheckComplete` не отдаётся). Веб-страницы этот эндпоинт сейчас не вызывают
-(в `web/*.html` нет упоминаний `chipstatus`), поэтому оставлено как есть.
+**Наблюдение (исправлено 2026-12-16):** `GET /prog/chipstatus` в SWD-субмодуле ранее
+всегда отвечал `status|checking|div` (поле `status` вместо `chipstatus`, результат
+`onChipCheckComplete` не отдавался). Теперь отдаёт `chipstatus` и результат проверки
+(см. «Сессия 2026-12-16: F103 — chipstatus и Erase timeout» ниже).
 
 **Не проверено в этой сессии:** автоматическая прошивка F411 через `module_progclient`
 (цикл `downloaded`/`flashed`). Причины: у `module_progclient` не задан `serverAddress`
@@ -1254,7 +1254,46 @@ ESP8266 без изменений: EEPROM `IDS1` хранит только им�
   `prog_status=ok`; периодический autoFlash дважды подряд — check через 52/43 с, цикл
   58.5/49.3 с, `downloaded` + `flashed ok=true` с корректным `filename`, `prog_time=3597/3562` мс,
   `state=idle`, `lastInstalledVersion=5`, пара `ATmega328P/TestOlolo`.
+- **STM32F411 HEX (2026-12-15, вечер, продолжение):** `STM32F411-F411Test-1.hex`
+  (56 459 Б) загружен в FS стенда через `POST /fs/upload` и прошит `/prog/flash` —
+  100 %, 35.9 с, 0.57 КБ/с, `prog_status=ok`, `prog_time=35891` мс,
+  `post-reset DHCSR=0x03010000`; бинарный эквивалент совпадает с v2 `.bin` (20 040 Б,
+  MD5 `e479736b69a1e5f13b9dc690ef9e7597`). В FS остаются оба файла, `state=idle`.
+- **ATmega328P HEX (2026-12-15, вечер, продолжение):** `Atmega328P-TestOlolo-4.hex`
+  (18 255 Б) загружен в FS стенда через `POST /fs/upload` и прошит `/prog/flash` —
+  100 %, 4.3 с, `prog_status=ok`, `prog_time=4059` мс; бинарный эквивалент совпадает с
+  v5 `.bin` (6482 Б, MD5 `9a7c4c470920e52e40d976ed75b2af70`). Стенд возвращён на
+  `Atmega328P-TestOlolo-5.bin` (`prog_status=ok`, 3516 мс, `is_last_success=true`).
+- **Отложенный дефект ISP (задокументирован):** редкая транзиентная
+  `Chip offline - unable to read signature` на ATmega328P (один промежуточный цикл
+  autoFlash; повторные ручные/авто-циклы и HEX-проверка прошли). Локализация отложена
+  на следующую сессию; наблюдение и план разбора — Desktop `avr-fota - что осталось.md`.
 - **Осталось:** host-тесты ядра `tests/scripts/run_core.sh` перед релизом (все 4 стенда
-  прошли HIL; офлайн-целей нет).
+  прошли HIL; офлайн-целей нет), локализация редкой `Chip offline` на ATmega — следующая сессия.
+
+
+### Сессия 2026-12-16: F103 — chipstatus и Erase timeout
+
+- **SWD `GET /prog/chipstatus` (исправлено):** `submodule_swd/submodule_swd.cpp` —
+  ответы в поле `chipstatus` (`busy`/`checking`), после `onChipCheckComplete` в пределах
+  `CHIP_STATUS_TIMEOUT` отдаётся кэш: `chipstatus|connected|div` + `chipid|0x...|div`
+  либо `chipstatus|disconnected|div` + `chipid|0|div`; при устаревании кэша проверка
+  запускается заново. HIL F103 (`192.168.88.116`): первый запрос —
+  `chipstatus|checking|div`, далее `chipstatus|connected|div`, `chipid|0x1ba01477|div`.
+- **`Erase timeout` STM32F1 (воспроизведено искусственно):** временный хук
+  `SWD_ERASE_TIMEOUT_TEST` в `stm32f1_flash_busy()` (возвращает `true`, удалён после
+  теста). `/prog/flash` `/STM32F103C8-F103Test-3.bin`: `200 ok`, затем
+  `progStatus|error`, `progTime|3239|div`, `progError|Erase timeout|div`; filelist —
+  `prog_status=error`, `prog_error_stage=FLASH_WRITE`, `prog_error_percent=0`; цель
+  отпущена (`halt/unhalt/rst` в `FLASH_DONE`).
+- **Возврат в штатный режим:** хук удалён, чистая прошивка
+  `0.011.20261216_0012.0145` (env `esp32-swd-progclient`); `/prog/flash` v3 `.bin` —
+  100 %, 39.7 с, 0.96 КБ/с, `prog_status=ok`, `post-reset DHCSR=0x03010000`,
+  `state=idle`, `lastInstalledVersion=3`.
+- **RP2040 регресс (COM4, `192.168.88.115`, прошивка `0.011.20261216_0016.0146`,
+  env `esp32-rpico-progclient`):** `/prog/flash` `RP2040-PicoTest-6.bin` — 100 %,
+  7.1 с, `prog_time=6306` мс, 2.31 КБ/с, `prog_status=ok`; `done: ok, 13764 bytes,
+  5961 ms` (verify/reset), `state=idle`, `lastInstalledVersion=6`,
+  `/progclient/check` — up-to-date, ошибок нет.
 
 
