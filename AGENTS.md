@@ -1342,3 +1342,32 @@ ESP8266 без изменений: EEPROM `IDS1` хранит только им�
   `otasyncer-server/AGENTS.md` и этот файл.
 
 
+### Сессия 2026-12-17: STM32F411 через progclient — deadlock systemLock/AsyncTCP
+
+- **Симптом:** при прошивке STM32F411 через `module_progclient` (сервер `otasyncer-server`)
+  с открытой страницей `/project.html` ESP32 падал по `Task watchdog` (`async_tcp`) на 5–50 %
+  прошивки; после перезагрузки авто-повтор получал `ack=4/7` и
+  `Flash write error at address 0x08000000` до сброса/перезагрузки STM32. Ручная прошивка
+  через `/prog.html` в те же моменты проходила; после сброса цели «чудом» проходила и
+  клиентская прошивка.
+- **Причина:** `loop()` держит `systemLock` на время `TaskManager()`; `flashStep()` под
+  этим локом выполнял блок записи 1024 Б (~1.5 с) и mass erase (~3 с). Задача `async_tcp`
+  с HTTP-запросом (`/progclient/status`) блокировалась на `systemLock`, очередь событий
+  AsyncTCP (32) переполнялась, lwIP tcpip-поток вставал в `xQueueSend(..., portMAX_DELAY)`;
+  последующий `request->send()` → `tcpip_api_call()` бесконечно ждал tcpip-поток →
+  deadlock и WDT-сброс посреди прошивки.
+- **Исправлено:** в `src/module_program/submodule_swd` шаг записи ограничен 64 Б
+  (`SWD_FLASH_CHUNK_MAX`), mass erase разбит на `FLASH_ERASE_START`/`FLASH_ERASE_WAIT`
+  (`stm32f4_mass_erase_start/finish`, `stm32f1_erase_start`), добавлен `stm32Fx_rst()` перед
+  стартом (восстановление цели после прерывания), ожидание power-up ACK DP в
+  `stm32Fx_abort_all()`, `stm32Fx_halt()` — 3 попытки, проверка ACK в `swd_recover_line()`.
+  В `src/module_progclient` убран повторный спам `lastError` в error-состоянии
+  (`setErrorOnce` только при новой ошибке).
+- **HIL (COM4, `192.168.88.114`, env `esp32-swd-progclient`):** два цикла подряд через
+  сервер (v8/v9, `.bin` 20 372 Б) при активном опросе `/progclient/status`: 100 % за ~36.5 с,
+  `prog_status=ok`, `state=idle`, `flashed ok=true`, без `task_wdt`. Сборки
+  `esp32-swd-progclient` и `esp32-swd` — SUCCESS. Сервер `otasyncer-server` запущен на `:8080`.
+- **Документация:** обновлены `src/module_program/AGENTS.md`,
+  `src/module_progclient/AGENTS.md` и этот файл.
+
+
