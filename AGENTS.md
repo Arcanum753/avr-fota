@@ -66,7 +66,7 @@
 | `module_i2c-mapper` | `src/module_i2c-mapper/` | I2C-сканер |
 | `module_RDA5807m` | `src/module_RDA5807m/` | FM/RDS-приёмник RDA5807M, источник времени (**freeze**) |
 | `module_veml7700` | `src/module_veml7700/` | люксметр VEML7700 (I2C) |
-| `module_uart2tcp` | `src/module_uart2tcp/` | UART2↔TCP/WebSocket мост (веб-терминал xterm.js) |
+| `module_uart2tcp` | `src/module_uart2tcp/` | UART2↔TCP/WebSocket мост (веб-терминал `term.min.js`) |
 | `device_clock-mech` | `src/device_clock-mech/` | часы механические |
 | `device_mech-ring` | `src/device_mech-ring/` | часы механические с боем |
 | `device_electronica7_rgb` | `src/device_electronica7_rgb/` | часы Электроника-7 RGB |
@@ -120,7 +120,7 @@
 | `module_i2c-mapper` | `-D MODULE_I2C_MAPPER` | Сканер шины I2C (веб-интерфейс, Wire0) |
 | `module_veml7700` | `-D MODULE_VEML7700` | Люксметр VEML7700 (I2C), ресурсы `veml7700.lux/available` |
 | `module_RDA5807m` | `-D MODULE_RDA5807M` | FM/RDS-приёмник RDA5807M, источник времени (**freeze**) |
-| `module_uart2tcp` | `-D MODULE_UART2TCP` | UART2↔TCP/WebSocket мост с веб-терминалом xterm.js (только ESP32) |
+| `module_uart2tcp` | `-D MODULE_UART2TCP` | UART2↔TCP/WebSocket мост с веб-терминалом `term.min.js` (только ESP32) |
 | `module_editor` | `-D MODULE_EDITOR` | Браузер FS, редактор файлов (html/txt/json/js), загрузка/удаление — форк Ace (опционально) |
 
 ### Устройства (device_*) — отдельные репозитории, клонируются в `src/device_*`
@@ -1295,5 +1295,30 @@ ESP8266 без изменений: EEPROM `IDS1` хранит только им�
   7.1 с, `prog_time=6306` мс, 2.31 КБ/с, `prog_status=ok`; `done: ok, 13764 bytes,
   5961 ms` (verify/reset), `state=idle`, `lastInstalledVersion=6`,
   `/progclient/check` — up-to-date, ошибок нет.
+
+
+### Сессия 2026-12-17: module_uart2tcp — гонки, сброс буферов, term.min.js
+
+- **Конкурентность (`module_uart2tcp_engine.cpp`):** доступ к ring-буферам, счётчикам и
+  `_lastActivityMs` из `loop()` (Core 1) и `wsEvent()` (`async_tcp`, Core 0) закрыт
+  `SysLockGuard`; `_uart.read/write`, `_tcp.read`, `send(MSG_DONTWAIT)`, `_ws.client/binary`
+  вынесены вне лока; WS-коммит `_rxTail` — только при совпадении `_session/_wsClientId`.
+- **Сеанс:** при старте TCP/WS сбрасываются оба ring-буфера, `_rxBytes/_txBytes` и FIFO UART
+  (TCP — в `tcpAccept()`, WS — через `_flushUartReq` в начале `loop()`); добавлен
+  `core_wifi.notifyApClientActivity()` в `tcpAccept()`. Закрытие сеанса обнуляет счётчики;
+  `WS_EVT_DISCONNECT` сбрасывает `_lastPublishMs = 0`. При отсутствии сеанса UART
+  дренируется без записи в ring; переполнение `_rxRing`/`_txRing` учитывается в `_dropped`.
+- **Прочее:** `handleSave()`/`saveNow()` не дублируют `SetTask`; idle-таймаут — 64-битное
+  произведение; удалено неиспользуемое поле `U2tWsGate::_deny`; в
+  `module_uart2tcp.ini` возвращён env `esp32-uart2tcp-macros` (наследует `env:esp32_macro`);
+  include guard'ы/`DEBUGUART2TCP` переведены на `#if`/`#endif` без `#elif`/`#else`/`#ifdef`.
+- **Веб-терминал:** удалены `xterm.min.js`, `xterm.min.css`, `addon-fit.min.js` (~495 КБ);
+  добавлен `web/term.min.js` (4 306 Б) — `window.Terminal` + `window.FitAddon` с поддержкой
+  `\r`-перезаписи с ANSI-цветами, SGR, `\x1b[2J`, `\x1b[K`, ввода/вставки и `scrollback`.
+  Суммарный объём `src/module_uart2tcp/web/` уменьшился с 516 871 Б до 26 346 Б.
+- **Документация:** создан `src/module_uart2tcp/README.md`, обновлены `AGENTS.md` модуля,
+  `HIL_TESTING.md` и этот файл.
+- **Сборки (последовательно):** `esp32-uart2tcp`, `esp32-uart2tcp-isp`,
+  `esp32-uart2tcp-swd`, `esp32-uart2tcp-rpico`, `esp32-uart2tcp-macros` — SUCCESS.
 
 
