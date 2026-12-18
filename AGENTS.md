@@ -66,6 +66,9 @@
 | `module_i2c-mapper` | `src/module_i2c-mapper/` | I2C-сканер |
 | `module_RDA5807m` | `src/module_RDA5807m/` | FM/RDS-приёмник RDA5807M, источник времени (**freeze**) |
 | `module_veml7700` | `src/module_veml7700/` | люксметр VEML7700 (I2C) |
+| `bmp280` | `src/module_bmp280/` | датчик температуры и давления BMP280 (I2C) |
+| `CCS811` | `src/module_ccs811/` | датчик качества воздуха CCS811 (I2C) |
+| `HDC1080` | `src/module_hdc1080/` | датчик температуры и влажности HDC1080 (I2C) |
 | `module_uart2tcp` | `src/module_uart2tcp/` | UART2↔TCP/WebSocket мост (веб-терминал `term.min.js`) |
 | `device_clock-mech` | `src/device_clock-mech/` | часы механические |
 | `device_mech-ring` | `src/device_mech-ring/` | часы механические с боем |
@@ -119,6 +122,9 @@
 | `module_template` | `-D MODULE_TEMPLATE` | Шаблон модуля — основа для создания новых модулей (в ядре) |
 | `module_i2c-mapper` | `-D MODULE_I2C_MAPPER` | Сканер шины I2C (веб-интерфейс, Wire0) |
 | `module_veml7700` | `-D MODULE_VEML7700` | Люксметр VEML7700 (I2C), ресурсы `veml7700.lux/available` |
+| `module_bmp280` | `-D MODULE_BMP280` | Датчик температуры/давления BMP280 (I2C), ресурсы `bmp280.*` |
+| `module_ccs811` | `-D MODULE_CCS811` | Датчик качества воздуха CCS811 (I2C), ресурсы `ccs811.*` |
+| `module_hdc1080` | `-D MODULE_HDC1080` | Датчик температуры/влажности HDC1080 (I2C), ресурсы `hdc1080.*` |
 | `module_RDA5807m` | `-D MODULE_RDA5807M` | FM/RDS-приёмник RDA5807M, источник времени (**freeze**) |
 | `module_uart2tcp` | `-D MODULE_UART2TCP` | UART2↔TCP/WebSocket мост с веб-терминалом `term.min.js` (только ESP32) |
 | `module_editor` | `-D MODULE_EDITOR` | Браузер FS, редактор файлов (html/txt/json/js), загрузка/удаление — форк Ace (опционально) |
@@ -636,6 +642,10 @@ on("wifi.just_connected", function(ev) e7.speed(40) end)
 pre-скриптами под текущий env; параллельная сборка esp32+esp8266 даёт прошивку с чужим
 `BUILD_ENV`. Собирать env последовательно.
 
+**Окружение (Windows):** `pio` может отсутствовать в `PATH` при запуске из обычной
+оболочки; перед сборкой выставлять
+`$env:PATH = "$env:USERPROFILE\.platformio\penv\Scripts;$env:PATH"`.
+
 **Pre-скрипты** (перед компиляцией, порядок = номер файла):
 0. `0_esp32_common.py` — для всех ESP32: общие флаги размера (`-fno-exceptions`/unwind) и единая таблица `partitions_esp32.csv`
 1. `1_registry_pre_build.py` — запускает `module_registry_gen.py` под текущий env (см. «Механизм подключения: единый контракт модулей + автогенерация registry»)
@@ -864,510 +874,37 @@ avr-fota/
 - `SWDPIN_CLK`, `SWDPIN_DATA` — назначение выводов SWD
 - `PIN_MISO`, `PIN_MOSI`, `PIN_SCK`, `PIN_RST` — назначение выводов ISP
 
-## Известные дефекты (требуют исправления)
+## Что осталось сделать
 
-Незакрытые места, зафиксированные по итогам сессии правок (проверка на
-`esp32_electronica7_rgb_macros`, прошивка 0.082.20260912_2233.1530). Считать их
-списком задач, а не описанием текущего устройства.
+Открытые задачи и замечания (закрытые дефекты, отчёты сессий и методики — в
+`archive/archive_AGENTS.md`).
 
-1. **`core_*.save` — «функция сохранения» не реализована для ядер (частично).** По правилу
-   «Применение vs сохранение конфига» компонент с resource-bus обязан иметь bus-функцию
-   `save`. Сделано для `device_electronica7_rgb` (`e7.save`), `module_veml7700`
-   (`veml7700.save`), `device_projection_clock` (`proj_clock.save`), а также в ядре
-   `core_ota` (`ota.save`, no-op — сохранять нечего). Компоненты без
-   resource-bus (`module_rgb`, `module_lcd-i2c`, `module_ds3231`,
-   `device_clock-mech`, `device_mech-ring`) **не имеют** ни `regFunc`, ни функции
-   сохранения — их веб-обработчики сохраняют напрямую, из макросов они недоступны.
-   Нужно: при добавлении resource-bus любому компоненту сразу реализовывать
-   `<namespace>.save` (см. `device_electronica7_rgb::saveNow()` как эталон).
-   Масштабирование apply/save на существующие модули — отдельная задача.
-2. **`handleSave` сохраняет весь конфиг целиком.** Если макрос изменил значение в
-   памяти (без persist), а пользователь затем через веб поменял другое поле и нажал
-   Save — макросное значение тоже уйдёт в конфиг. Нужно: сохранять только реально
-   изменённые поля (сравнение с загруженным конфигом). Отмечено в коде
-   `// TODO: уточнить — сохранять только изменённые поля?`. Сделано для
-   `core_wifi` (`/wifi/sysconf`) и `core_ntp`; `core_sys::html_system_Save()` и
-   slot-формы `/api/wifi/slot/N` — открыто.
-3. **Закрыт:** `core_wifi` guard от цикла `esp_wifi_init` проверен на плате 2026-11-17.
-   В `staTick()` при `WIFI_SCAN_FAILED` работает бэкофф (`WIFI_INIT_FAIL_PAUSE_SEC=20`),
-   контролируемый `ESP.restart()` на `WIFI_INIT_FAIL_MAX=5`-й неудаче и отсрочка рестарта
-   в длительных режимах с абсолютным таймаутом `WIFI_INIT_FAIL_DEFER_MAX_SEC=60`. Методика
-   проверки и результаты — ниже, в разделе «Методика проверки `core_wifi` guard».
-4. **`module_macros`: refs после сдвига массива `_files`.** `_files` в heap; при
-   удалении/переименовании записи сдвигаются копированием (`_files[j] = _files[j+1]`).
-   Активный runtime (`chunkRef`/`envRef`/`stateRef`, массив `handlers`) освобождается в
-   `unregisterFile()` **до** сдвига, поэтому висячих Lua-refs нет. Проверять при будущих
-   доработках массового переименования/удаления.
-5. **UI `macros.html` не проверялся в браузере.** Интерактив (перетаскивание
-   `.splitter`, независимость чекбоксов `SEL`/`CUR_EDIT`, `indeterminate` чекбокса
-   «выделить всё», кнопки start/stop) собран, но вживую не тестировался.
-6. **Исправлено:** `desc` заполняется и для остановленных файлов.
-   `module_macros` читает `meta{desc=...}` из `.lua` без запуска живого сценария
-   (`macroReadScenarioMeta`/`refreshFileMeta`) при старте и после сохранения.
-7. **Исправлено:** `config_macros.json` больше не должен получать `created:1`.
-   Причина была в том, что файлы, найденные `reconcileList()` до синхронизации NTP,
-   получали `now()≈1`; условие «переставить дату» проверяло `created == 0` и не
-   срабатывало. Теперь `tickStep()` считает невалидной любую метку меньше
-   `MACRO_CREATED_MIN` (2001-09-09) и после NTP проставляет реальную дату.
-   Старые `created:1` в конфиге будут исправлены при первом тике после NTP и
-   сохранены.
-
-### Методика проверки `core_wifi` guard (`WIFI_SCAN_FAILED` → бэкофф → рестарт)
-
-Цель: убедиться, что при «мёртвом» Wi-Fi-драйвере нет цикла `esp_wifi_init` раз в
-секунду, а есть бэкофф `WIFI_INIT_FAIL_PAUSE_SEC` и контролируемый `ESP.restart()`,
-который не срабатывает в небезопасных режимах. Проверка требует временного
-тестового хука — «естественно» получить `WIFI_SCAN_FAILED` на живой плате нельзя
-(потеря точки доступа даёт «0 сетей», а не отказ драйвера).
-
-**Статус: проверено на плате 2026-11-17** (ESCOP32-D0WDQ6, COM4, сборка с
-`WIFI_GUARD_TEST` + `DEBUG_CORE_WIFI`). Результаты и подробности — в разделе
-«Сессия 2026-11-17: аудит ядра», пункт 1 «Выполнено в коде». Ниже — методика
-(сохранена для повторных проверок).
-
-1. **Тестовый хук (только для отладки, в релиз не коммитить).** В `staTick()`
-   (`core_wifi_engine.cpp`) сразу после `int st = WiFi.scanComplete();` добавить
-   под флагом:
-   ```cpp
-   #if defined(WIFI_GUARD_TEST)
-       st = WIFI_SCAN_FAILED;   // имитация отказа драйвера
-   #endif
-   ```
-   Собрать/прошить с `-D WIFI_GUARD_TEST` (отдельный env или добавить флаг в
-   `build_flags`), оставить serial-монитор на 115200.
-2. **Ожидаемое поведение без режимной отсрочки.** После старта в режиме `normal`:
-   - попытки/ошибки идут не чаще одного раза в ~20 с (`WIFI_INIT_FAIL_PAUSE_SEC`),
-     а не раз в секунду;
-   - на 5-й подряд неудаче — `[C_WIFI] WiFi init failed 5 times. Restarting.` и
-     ребут (виден boot-лог, `Reset reason`);
-   - после рестарта хук снова валит скан — проверяем, что это повторяется
-     предсказуемо, без `Guru Meditation`/watchdog.
-3. **Проверка отсрочки в длительных режимах.** До достижения 5 счётчика перевести
-   систему в небезопасный режим:
-   `GET /state/set?name=system.mode&value=4` (prog; также `3` = fs_update, `2` = ota).
-   Убедиться, что в логе `restart deferred (mode 4)` и рестарта **нет**.
-   Вернуть `GET /state/set?name=system.mode&value=1` (normal) — рестарт происходит.
-4. **Проверка сброса счётчика.** При успешном скане/подключении счётчик
-   сбрасывается: в логе есть `resetWifiFailCounters`, после `GotIP` — `_wifiInitFailCount = 0`.
-   Проверить, что после временного успеха счётчик начинается с 1, а не продолжается.
-5. **После проверки** удалить блок `WIFI_GUARD_TEST` и пересобрать релизную
-   прошивку обоих env. Результат и оставшиеся вопросы (что делать в `test`/`prog`,
-   нужен ли fallback в AP) дописать в этот раздел.
-
-### Проверено и исправлено (для контекста)
-
-- Lua OOM при массовом включении макросов: dirty-пересборка по файлам, не более
-  `MACRO_PARSE_PER_TICK=2` за тик, лимит авто-повторов `MACRO_PARSE_MAX_RETRY=3`
-  (`module_macros_engine.cpp`). Подтверждено на устройстве (heap 124880→72104 без
-  `No memory for interpreter`).
-- `device_electronica7_rgb::loadFont()` кэширует путь+размер файла — нет спама
-  `fopen(...digital7.fnt) failed` при частых apply.
-- Разделение apply/save в `device_electronica7_rgb` + bus-функция `e7.save`.
-  Подтверждено перезагрузками: `set("e7.effect", ...)` не персистится,
-  `call("e7.save")` и веб-`handleSave` персистят.
-- Лимит файлов `MACRO_MAX_FILES` = 40; массив `_files` и реестр обработчиков перенесены в heap
-  (static `.bss` не влезал в DRAM). Бюджет heap модуля `MACRO_HEAP_BUDGET` = 100 КБ,
-  критический порог `MACRO_HEAP_CRIT_PCT` = 95% (кнопка «Валидация макросов» →
-  `/macros/heap`). При достижении лимита `reconcileList()` пишет предупреждение в лог.
-- Исправлен `created:1` у файлов, найденных до NTP: проверка `created <
-  MACRO_CREATED_MIN` (вместо `== 0`) и простановка реальной даты после NTP.
-- Устранён `abort()` при открытии `macros.html`: `handleResources` (позже удалён вместе с
-  рантайм-каталогом) и `handleList`
-  отдавались через `AsyncResponseStream` (без промежуточной `String` и второй копии
-  в `send()`); добавлен guard `doc.overflowed()`. `MACRO_MAX_ENTS` снижен 24 → 8
-  (освободило ~45 КБ heap; heap на старте ~183 КБ против ~137 КБ).
-- JSON-дамп конфига (`[C_JSON]`) в `core_json_engine.cpp` отключён (флаг
-  `JSON_DUMP_LOG`, по умолчанию выключен) — печать всего JSON на 115200 блокировала
-  main-loop.
-- Убрано автоматическое сохранение `config_macros.json` в `tickStep()` (простановка
-  `created` после NTP теперь только в памяти). Сохранение конфига — только по
-  действию пользователя (web/терминал) или явной bus-функции `save`.
-- `core_web/web/GetMarkup.js` больше не перезаписывает `document.body.innerHTML`:
-  фрагмент вставляется на месте тега `<markup>` (`replaceWith`). Раньше полная
-  пересборка body после `window.onload` уничтожала все обработчики, навешанные
-  скриптами страницы (кнопки таблицы, дерево Resources, сплиттер `macros.html`).
-- `module_macros`: размер файла кэшируется в `MacroFile.size` (обновляется при
-  старте, создании и записи); `/macros/list` не открывает файлы на каждый запрос
-  (0.05 с вместо ~0.9 с).
-
----
-
-## Сессия 2026-11-17: аудит ядра — сделано и что осталось
-
-Аудит `src/core_*` + `src/common` без правок логики модулей. **Решено оставить
-пункты 1–3 ниже на новую сессию** (код не менялся), в этом разделе — план и принятые
-решения.
-
-### Сделано (16 файлов, сборки `esp32`, `esp8266`, `esp32-ds3231` — SUCCESS)
-
-- `core_terminal/ErriezSerialTerminal.h/.cpp`: `_rxBufferIndex` → `uint16_t`
-  (буфер 320 байт, `byte` переполнялся на 255); `isprint((unsigned char)c)`.
-- `core_wifi/core_wifi.cpp` + `core_web/FSWebServerLib.cpp`: `if (!_fs) { _fs->begin(); }`
-  → `if (_fs)` (было разыменование `nullptr`; `LittleFS::begin()` идемпотентен на
-  обеих платформах).
-- `common/common.cpp`: `urldecode()` — `size_t` вместо `byte` (бесконечный цикл на
-  строках > 255 символов), проверка `t + 2 >= length` перед hex-парой.
-- `core_json/core_json_engine.cpp`: `load_jsonDoc()` — лимит размера (1..65535),
-  `malloc(size + 1)`, `'\0'`-терминатор, `deserializeJson(doc, buf, size)` (раньше
-  читалось за границей буфера), проверка `malloc`/`readBytes`.
-- `core_ota/core_ota.cpp/.h/.cpp(engine)`: `updateFileExecute()` отдаёт `500` с текстом
-  ошибки (`Update.errorString()` ESP32 / `getErrorString()` ESP8266) и **не** ребутит при
-  ошибке; состояние upload (`_otaUploadStarted/_otaUploadErrorOccurred/
-  _otaUploadResponseSent/_otaUploadTotalSize`) перенесено из `static` в поля класса;
-  исключён двойной `send()` (ответ из body-хендлера + ответ из POST-хендлера) и ложный
-  «успех» при пустом теле; `ArduinoOTA.onEnd` не делает повторный `fs->end()`;
-  добавлена bus-функция `ota.save` (no-op) — контракт «`res=1` ⇒ `<ns>.save`».
-- `core_state/core_state_engine.cpp`: `asyncComplete()` при переполненной `_doneQueue`
-  сдвигает очередь (самый старый результат отбрасывается, текущий доставляется);
-  `busCoerce()` для `F32` сохраняет дробную часть.
-- `core_wifi/core_wifi.cpp`: `snprintf` вместо `sprintf` (`_strWifiN`, `filename`);
-  `handle_slot_upload()` проверяет `malloc`, `total == 0`, `index + len <= total`;
-  `send_network_configuration_html()` — `_saveIn = -1`, без `wificonf` слот не
-  сохраняется и не применяется.
-- `core_fs/core_fs.cpp/.h`: `new (std::nothrow)`; `create` для `secret.json` → `403`;
-  подвисший upload (оборванный клиент) сбрасывается по чужому запросу/таймауту 60 с,
-  больше не блокирует `/fs/upload` до перезагрузки.
-- `core_sys/eertos.cpp`: `TimerService()` читает/модифицирует слот под
-  `EERTOS_ENTER_CRITICAL_ISR()`; `SetTaskFromISR()` учитывает переполнение в
-  `EertosDropped`.
-- `core_sys/core_sys.cpp`: при включённой auth пароль обязателен и валидируется всегда
-  (`isAdminPassValid`), а не только при изменении.
-- `core_ntp/NTPClientLib.cpp`: `setNtpServerName(char*)` — проверка длины + `strncpy`.
-
-### Статус (обновлено 2026-11-17, вторая половина сессии)
-
-**Выполнено в коде:**
-
-1. **`core_wifi` — отложенный рестарт, таймаут 60 с.** `WIFI_INIT_FAIL_DEFER_MAX_SEC`
-   (`core_wifi_types.h`), поле `_restartDeferredSince` (`core_wifi.h`). В `staTick()`
-   при `_wifiInitFailCount >= WIFI_INIT_FAIL_MAX` и режиме не `normal/init` рестарт
-   откладывается не дольше 60 с, затем `ESP.restart()`. Сброс — при успешном скане и
-   в `onWiFiConnectedGotIP`. **Проверено на плате** (ESCOP32-D0WDQ6, COM4, сборка с
-   `WIFI_GUARD_TEST` + `DEBUG_CORE_WIFI`): после `sys mode prog` в терминале 5-я
-   неудача даёт `restart deferred (mode 4)` без рестарта (6-я и 7-я — тоже), через
-   63 с — `restart deferred timeout, restarting` и `Reset reason: Software reset`.
-   Штатная ветка: при `normal` 5-я неудача даёт `WiFi init failed 5 times. Restarting.`
-   и `Software reset`. Хук в релиз не коммитить.
-   Для проверки добавлена отладочная команда терминала `sys mode [<name|index>]`
-   (`core_sys_terminal.cpp`): без аргумента — текущий режим и список, с аргументом —
-   `core_state.requestMode()`.
-2. **`handleSave` — только изменённые поля.**
-   - `core_wifi/web/wifi.html`: `saveWifiSysConf()` отправляет только «грязные» поля,
-     при их отсутствии — «No changes» без POST.
-   - `core_wifi.cpp::handle_wifi_sysconf_post()`: все ключи опциональны; пишется только
-     изменившееся; без изменений ответ `{"success":true,"changed":false}`.
-   - `core_ntp.cpp::html2ntp_configuration()`: пишет в JSON только отличающиеся поля.
-   - `core_sys.cpp::html_system_Save()` и slot-формы `/api/wifi/slot/N` не менялись.
-   **Проверено на плате** (ESP32-D0WDQ6, COM4, HTTP): POST `/wifi/sysconf` только с
-   `{"aptime":N}` меняет в `config_wifi.json` лишь `aptime`; POST `/ntp.html` с
-   изменённым только `ntpserver0` меняет лишь `ntp0`. Сценарий «macros меняет
-   `busmode` в памяти, затем веб-сохранение другого поля» через HTTP не
-   воспроизводим: смена `wifi.mode` по шине штатно вызывает `wifi.save_mode` и
-   персистит `busmode` сама.
-3. **Терминал модулей.** `module_macros` (коммит `a762a9d`) и `module_veml7700`
-   (коммит `38125b2`) переведены на `TerminalRegisterModule` с новой сигнатурой,
-   ручные `term.addCommand` и `macroTerminalRegister`/`luxTerminalRegister` удалены.
-   У `lux` подкоманд нет (`kLuxCommands = {nullptr}`), `show` не вводился.
-4. **`#elif` в ядре** заменён на `#if` с отрицанием предыдущих условий (41 директива,
-   ~20 файлов, включая `core_web`, `core_json.h`, `core_fs_engine.h`, `core_ntp.h`,
-   `NtpClientLib.h`, `eertos.cpp`). `grep "^\s*#\s*elif"` по `src/core_*`, `src/common`
-   — пусто.
-5. **Сборка FS на Windows.** `python/4_fs_builder.py`: `get_pio_command()` — сначала
-   `shutil.which("pio")`, иначе `sys.executable -m platformio`. Причина `WinError 2`:
-   `pio.exe` лежит в `%USERPROFILE%\.platformio\penv\Scripts`, который не в `PATH`.
-   Предупреждение `WinError 1314` (symlink) безвредно.
-6. **Сборки** `esp32`, `esp8266`, `esp32-ds3231`, `esp32_electronica7_rgb_macros`,
-   `esp32-veml7700` — SUCCESS.
-
-**Инцидент сессии:** скрипт замены `#elif` повредил 12 файлов ядра (включая
-незакоммиченные правки аудита `core_ota.*`, `eertos.cpp`, `NTPClientLib.cpp`).
-Восстановлено реплеем `edit`/`read` из `%APPDATA%`-истории агента (`kilo.db`) и сверено
-с `HEAD`. Для будущих массовых правок: сначала `git stash`/коммит, затем скрипт с
-проверкой баланса `#if`/`#endif` и выводом в `.new`-файл.
-
-**Пуш модулей — закрыто:** все компонентные репозитории и `otasyncer-server`
-синхронизированы с `origin/main` (проверено `git status` 2026-11-19).
-
-**Плата после сессии:** прошита чистым ядром `esp32` (без `WIFI_GUARD_TEST`) с
-отладочными флагами; подключается к Wi-Fi (`192.168.88.123`), NTP синхронизируется,
-перезагрузок нет. Конфиги возвращены к исходным (`aptime=10`, `busmode=0`,
-`ntp0=pool.ntp.org`).
-
-### Не исправлено (низкий приоритет, зафиксировано)
-
-- `core_state::regEnum()` хранит сырые `const char*` из `enumVals` — контракт
-  «строки должны жить вечно»; сейчас все вызовы статические, но хрупко.
-- `applyValue()` для ресурса `*.mode` с **async** write-функцией не вызывает
-  `save_mode` (сейчас все `.mode` sync).
-- **Окружение:** `pio` не в `PATH` при запуске из обычной оболочки; перед сборкой
-  выставлять `$env:PATH = "$env:USERPROFILE\.platformio\penv\Scripts;$env:PATH"`.
-
----
-
-## Сессия 2026-12-14: защищённое хранилище (`sysid`/`IDS2`)
-
-Логин/пароль администратора, `secq`/`seca`, имя/серийник и **Wi-Fi слот 0 (SSID+пароль)**
-перенесены на ESP32 в защищённую энергонезависимую область — data-раздел `sysid`
-(`partitions_esp32.csv`), формат `IDS2` (magic + версия + флаги + CRC32 + TLV).
-Область не стирается при OTA-обновлении прошивки и при перезаписи файловой системы.
-ESP8266 без изменений: EEPROM `IDS1` хранит только имя/серийник, auth — `/secret.json`.
-Формат, флаги и правила миграции — `src/core_sys/AGENTS.md`, раздел «Защищённое хранилище».
-
-### Сделано в коде
-
-- `src/core_sys/secure_store_types.h`, `secure_store_codec.*`, `secure_store.*` (заменили
-  `ident_store.*`): TLV `IDS2`, CRC32, чтение legacy `IDS1`, read-modify-write под
-  `SysLockGuard`. Флаг `SECURE_FLAG_AUTH_BLOCK` отличает «auth-блок захвачен» от
-  «auth включён» (нужен после `auth reset`/`/recover/reset` и для миграции `secret.json`).
-- `core_sys`: `loadSecureStore`/`saveSecureStore`; `loadHTTPAuth`/`saveHTTPAuth` (ESP32 —
-  хранилище с однократной миграцией `/secret.json` и удалением файла; ESP8266 — файл);
-  `loadDeviceIdent` (хранилище — источник истины, самолечение `config_sys.json`);
-  `getSecureWifi`/`setSecureWifi`/`secureStoreHasWifi`/`secureStoreStatus`.
-- `core_wifi`: `applySecureWifiConfig()` в `begin()` (store → слот 0, лечение зеркала,
-  однократный seed из `/config_wifi0.json`); `save_configWifi(0)` пишет пару в store
-  только при изменении; дефолтные заглушки вынесены в `WIFI_DEFAULT_SSID`/`WIFI_DEFAULT_PASS`.
-- UI: `system.html` — строка «Secure store», `wifi.html` — пометка о зеркалировании
-  слота 0; `/system/devconf` и терминал `sys` показывают `Store:`.
-- `python/module_registry_gen.py` не менялся: новые файлы входят в `src_filter` каталога.
-
-### Найдено и исправлено попутно
-
-- **`/recover/status` перехватывался `/recover`.** `AsyncCallbackWebHandler::canHandle()`
-  считает URI префиксом и для подпутей (`url().startsWith(_uri + "/")`), поэтому
-  `/recover` (файловый обработчик) отдавал HTML вместо CVT на `/recover/status`.
-  Подмаршруты `/recover/status` и `/recover/reset` теперь регистрируются до `/recover`.
-
-### Проверено на стенде (ESP32 + STM32F411, COM4)
-
-Сборка `esp32-swd-progclient` (`0.005.20261214_2332`), FS перезаписан `-t uploadfs`
-(образ с пустым `config_wifi0.json`, т.е. имитация обновления/стирания FS), затем
-прошивка обновлена повторно:
-
-- после каждого обновления FS/прошивки `sys`: `Store: IDS2, auth=on, wifi=yes`;
-- Wi-Fi слот 0 (`Pokr8-3`) поднялся без восстановления файлов, `/api/wifi/slot/0`
-  отдаёт ту же пару; `/config_wifi0.json` вылечен из store;
-- `/config_sys.json` вылечен (`esp32_F411`/`D003`), `/secret.json` в FS отсутствует;
-- HTTP-auth работает: без креденшелов `401`, с `admin` — `200`; `/recover/status`
-  отдаёт `recover_q|PetName`;
-- SWD-цель определяется: IDCODE `0x2ba01477` (STM32F411), `/project/chips` — `STM32F411`;
-- проект сохранён (`/project/save?progproj=TestF411&progchip=STM32F411` → 200),
-  `/project/chipinfo?name=STM32F411` отдаёт JSON чипа (без `name` — `500 No chip name provided`);
-- UART-мост (`module_uart2tcp`): TCP `192.168.88.117:3333` непрерывно отдаёт
-  `uptime: MM:SS` с F411 (проверено `tools/tcp_test.ps1`); отправка `HELLO<CR><LF>`
-  (7 Б) увеличивает `u2t_tx` ровно на 7 — оба направления работают;
-- в логе старта на ESP32 остаётся одна строка `... /littlefs/secret.json does not exist,
-  no permits for creation` — это `LittleFSImpl::exists()` в `removeHTTPAuthFile()`
-  (см. `src/core_sys/AGENTS.md`); файл не создаётся.
-
-**Наблюдение (исправлено 2026-12-16):** `GET /prog/chipstatus` в SWD-субмодуле ранее
-всегда отвечал `status|checking|div` (поле `status` вместо `chipstatus`, результат
-`onChipCheckComplete` не отдавался). Теперь отдаёт `chipstatus` и результат проверки
-(см. «Сессия 2026-12-16: F103 — chipstatus и Erase timeout» ниже).
-
-**Не проверено в этой сессии:** автоматическая прошивка F411 через `module_progclient`
-(цикл `downloaded`/`flashed`). Причины: у `module_progclient` не задан `serverAddress`
-(`enabled` выкл.), `otasyncer-server` не запущен и карточки `STM32F411/TestF411` нет;
-готового бинарника `dirtos_stm32f411_v2` нет (нет `.bin/.hex/.elf`, нет arm-toolchain),
-а единственный готовый `.bin` — старый `dirtos_stm32f411` v1 (`12960` Б) без UART-вывода:
-его прошивка затёрла бы стендовую v2-прошивку и сломала демо `uptime:` без возможности
-восстановления. SWD-линк, определение IDCODE и `/project/chipinfo` проверены.
-
-### Тесты и сборки
-
-- L1/L2 `tests/core/core_sys` — 33 PASS (включая `test_secure_codec_*`, `test_secure_store_*`).
-- L3: `TestCore32`, `TestCore8266` — SUCCESS; `esp32-swd-progclient` — SUCCESS + upload.
-- L4 (`test_sys_api.py`) ожиданий по `secret.json` не содержит; `/recover/status` покрыт.
-
-### Сессия 2026-12-15: HIL смены Wi-Fi/auth и переживание `uploadfs`
-
-- **Исправлен баг `core_wifi_terminal.cpp`:** `wifi set 0 ...` писал только
-  `/config_wifi0.json` в обход `save_configWifi(0)` и не обновлял store. Теперь после
-  `slotSave()` для слота 0 на ESP32 вызывается `core_sys.setSecureWifi()` (пустой/дефолтный
-  SSID в store не пишется, как и в `save_configWifi(0)`).
-- **HIL** (ESP32, COM4, `esp32-swd-progclient` `0.006.20261215_0007.0082`; содержимое
-  `sysid` дампилось `esptool read_flash 0x3FE000 0x400` и разбиралось как TLV `IDS2`):
-  - терминал `wifi set 0 pass TermPass999` → в `sysid` `wpass=TermPass999`; после перезагрузки
-    зеркало `/config_wifi0.json` вылечено из store (старая пара перезаписана);
-  - веб `GET /system/savewwwauth` (`admin/Admin12345` → `admin2/NewAdmin123`) → перезагрузка,
-    новые креды `200`, старые `401`; в store `user=admin2, pass=NewAdmin123`;
-  - веб `POST /api/wifi/slot/0` → в store `wpass=WebPass777`; после `-t uploadfs` (в образе
-    FS `config_wifi0.json` = `83pokr83`) store сохранил `admin2/NewAdmin123` и `WebPass777`,
-    после загрузки зеркало вылечено в `WebPass777`, OTA-пароль `NewAdmin123`;
-  - восстановление через терминал (`wifi set 0 pass 83pokr83`, `wifi connect 0`,
-    `auth user admin`, `auth pass Admin12345`) вернуло исходный `IDS2` (identity, auth,
-    `secq/seca`, Wi-Fi `Pokr8-3/83pokr83`) и HTTP-доступ `admin/Admin12345` (новые — `401`).
-
-### Сессия 2026-12-15: HIL `module_progclient` + `otasyncer-server` (4 карточки, 4 цели)
-
-- Стенд: `otasyncer-server` на `192.168.88.154:8080`, 4 ESP32 (`esp32-isp-progclient`
-  ATmega328P/`TestOlolo`, `esp32-swd-progclient` STM32F103C8/`F103Test` и
-  STM32F411/`F411Test`, `esp32-rpico-progclient` RP2040/`PicoTest`); `pytest tests` — 14 PASS.
-- Пройдено: манифест/политика `allowTargetProgUpdate`, скачивание+MD5 (`downloaded`),
-  auto_ingest (стабильность/MD5-дедупликация), `checkOnBoot`, периодическая проверка (20 с),
-  autoFlash, `keepVersions=1/2`, чистка FS и `prog_filelist.json`; прошивка всех 4 целей
-  (`prog_status=ok`): ATmega328P `.bin/.hex` v3–v5, RP2040 `.bin` v1–v2 (~6 с),
-  STM32F103C8 `.bin` v2, STM32F411 `.bin` v2 (48.2 с, 0.43 КБ/с).
-- SWD (`src/module_program/submodule_swd/swd.cpp`): добавлен `swd_recover_line()` (line reset
-  + `DP_ABORT=0x1e`) в ветки ошибок `swd_transfer()`/`swd_transfer16()`: ранее после сбоя
-  `DP_RDBUFF` все AP-транзакции шли как `0 0 0` → `Flash write error at 0x08000000`.
-- Найденные дефекты (не исправлялись, внесены в `C:\Users\Sam\Desktop\avr-fota - что осталось.md`):
-  1) `module_progclient::markInstalled` передаёт в `reportEvent("flashed", ...)` ссылку на
-     `pendingFlashFile`, которая обнуляется до отправки → сервер получает пустой `filename`
-     и отвечает 400 (успешные `flashed`-события теряются во всех сборках);
-  2) retry-спам `flashed ok=false`/состояния error при `autoFlashRetryMax=0` и
-     `autoFlashRetry=false` (дедупликация включает `prog_date`/`prog_time`);
-  3) HEX-ветка `flashStep()` в `submodule_swd` не сбрасывает task watchdog (F103 `.hex`
-     104 КБ — минуты и `Task watchdog` reset);
-  4) `_target_ingest_candidate` при равных `mtime` выбирает `.hex` вместо `.bin` (ломает
-     RP2040, которому нужен только `.bin`).
-- Документация обновлена: `src/module_program/AGENTS.md`, `src/module_progclient/AGENTS.md`
-  (env-состав из трёх сборок), `otasyncer-server/AGENTS.md`, этот файл и Desktop-файл плана.
-
-### Сессия 2026-12-15 (вечер): починка SWD F103 и HIL-доделка
-
-- **SWD `submodule_swd/swd.cpp`:** `DP_RDBUFF` после posted AP-записи на STM32F1 штатно
-  отвечает одним `ack=2 (WAIT)` и проходит на ретрае. Ошибкой был `swd_recover_line()`
-  (line reset) на WAIT (цель уходила в `ack=7`) и debug-принт на каждый WAIT (625 КБ лога
-  на 71%, замедление ~5×). WAIT вынесен в отдельную ветку (`swd_write(0,32); return false`
-  без line reset), `swd_recover_line()` с `DP_ABORT=0x1e` остался для FAULT/parity.
-- **`prog_swd.cpp` unhalt:** `stm32Fx_unhalt()` писал `SWD_UNHALT` в `DEMCR` вместо `DHCSR`
-  → `C_HALT` не снимался, ядро после `SYSRESETREQ` оставалось в halt. Исправлено; после
-  reset `DHCSR=0x03010000` (`S_HALT=0`).
-- **HEX-прошивка:** `flashStep()` переведён на кооперативный постраничный парсер Intel HEX
-  (`stm32_hex_flush_chunk()`, шаг EERTOS на страницу) — main loop/HTTP не блокируются,
-  WDT не срабатывает. `stm32f1_unlock_erase_flash()` возвращает `bool` и при таймауте 2 с
-  даёт ошибку `Erase timeout`.
-- **HIL F103 (`0.008.20261215_2324.0137`):** `/prog/flash` `.bin` — 39 с, `.hex` — 40 с
-  (0.93 КБ/с), оба `prog_status=ok`; смена пары + `/progclient/check` и периодический
-  autoFlash (check через 58 с, цикл 100.7 с) — `downloaded` + `flashed ok=true` с
-  корректным `filename` дошли, `prog_date` обновился, `lastInstalledVersion=3`.
-  Дефекты 1–3 закрыты; дефект 4 (`_target_ingest_candidate`, `.bin` при равном mtime) —
-  `otasyncer-server` `ca2aa3c`, pytest 15 PASS. Сервер запущен на 8080.
-- **Коммиты:** `module_program` — `3658408`, `4cf6100`; `module_progclient` — docs/HIL.
-- **F411 (2026-12-15, вечер):** стенд на COM4 получил DHCP `192.168.88.114`, прошивка ESP32
-  `0.009.20261215_2334.0141`; `/prog/flash` `STM32F411-F411Test-2.bin` — 34 с, 0.59 КБ/с,
-  `prog_status=ok`, `post-reset DHCSR=0x03010000` (`S_HALT=0`); периодический autoFlash
-  (check через 60 с, цикл 99 с) — `downloaded` + `flashed ok=true` с корректным `filename`,
-  `prog_time=34684` мс, пара `STM32F411/F411Test`, `state=idle`.
-- **ATmega328P (2026-12-15, вечер):** стенд на COM4, DHCP `192.168.88.113`, прошивка ESP32
-  `0.010.20261215_2339.0143`; `/prog/flash` `Atmega328P-TestOlolo-5.bin` — 3.5 с,
-  `prog_status=ok`; периодический autoFlash дважды подряд — check через 52/43 с, цикл
-  58.5/49.3 с, `downloaded` + `flashed ok=true` с корректным `filename`, `prog_time=3597/3562` мс,
-  `state=idle`, `lastInstalledVersion=5`, пара `ATmega328P/TestOlolo`.
-- **STM32F411 HEX (2026-12-15, вечер, продолжение):** `STM32F411-F411Test-1.hex`
-  (56 459 Б) загружен в FS стенда через `POST /fs/upload` и прошит `/prog/flash` —
-  100 %, 35.9 с, 0.57 КБ/с, `prog_status=ok`, `prog_time=35891` мс,
-  `post-reset DHCSR=0x03010000`; бинарный эквивалент совпадает с v2 `.bin` (20 040 Б,
-  MD5 `e479736b69a1e5f13b9dc690ef9e7597`). В FS остаются оба файла, `state=idle`.
-- **ATmega328P HEX (2026-12-15, вечер, продолжение):** `Atmega328P-TestOlolo-4.hex`
-  (18 255 Б) загружен в FS стенда через `POST /fs/upload` и прошит `/prog/flash` —
-  100 %, 4.3 с, `prog_status=ok`, `prog_time=4059` мс; бинарный эквивалент совпадает с
-  v5 `.bin` (6482 Б, MD5 `9a7c4c470920e52e40d976ed75b2af70`). Стенд возвращён на
-  `Atmega328P-TestOlolo-5.bin` (`prog_status=ok`, 3516 мс, `is_last_success=true`).
-- **Отложенный дефект ISP (задокументирован):** редкая транзиентная
-  `Chip offline - unable to read signature` на ATmega328P (один промежуточный цикл
-  autoFlash; повторные ручные/авто-циклы и HEX-проверка прошли). Локализация отложена
-  на следующую сессию; наблюдение и план разбора — Desktop `avr-fota - что осталось.md`.
-- **Осталось:** host-тесты ядра `tests/scripts/run_core.sh` перед релизом (все 4 стенда
-  прошли HIL; офлайн-целей нет), локализация редкой `Chip offline` на ATmega — следующая сессия.
-
-
-### Сессия 2026-12-16: F103 — chipstatus и Erase timeout
-
-- **SWD `GET /prog/chipstatus` (исправлено):** `submodule_swd/submodule_swd.cpp` —
-  ответы в поле `chipstatus` (`busy`/`checking`), после `onChipCheckComplete` в пределах
-  `CHIP_STATUS_TIMEOUT` отдаётся кэш: `chipstatus|connected|div` + `chipid|0x...|div`
-  либо `chipstatus|disconnected|div` + `chipid|0|div`; при устаревании кэша проверка
-  запускается заново. HIL F103 (`192.168.88.116`): первый запрос —
-  `chipstatus|checking|div`, далее `chipstatus|connected|div`, `chipid|0x1ba01477|div`.
-- **`Erase timeout` STM32F1 (воспроизведено искусственно):** временный хук
-  `SWD_ERASE_TIMEOUT_TEST` в `stm32f1_flash_busy()` (возвращает `true`, удалён после
-  теста). `/prog/flash` `/STM32F103C8-F103Test-3.bin`: `200 ok`, затем
-  `progStatus|error`, `progTime|3239|div`, `progError|Erase timeout|div`; filelist —
-  `prog_status=error`, `prog_error_stage=FLASH_WRITE`, `prog_error_percent=0`; цель
-  отпущена (`halt/unhalt/rst` в `FLASH_DONE`).
-- **Возврат в штатный режим:** хук удалён, чистая прошивка
-  `0.011.20261216_0012.0145` (env `esp32-swd-progclient`); `/prog/flash` v3 `.bin` —
-  100 %, 39.7 с, 0.96 КБ/с, `prog_status=ok`, `post-reset DHCSR=0x03010000`,
-  `state=idle`, `lastInstalledVersion=3`.
-- **RP2040 регресс (COM4, `192.168.88.115`, прошивка `0.011.20261216_0016.0146`,
-  env `esp32-rpico-progclient`):** `/prog/flash` `RP2040-PicoTest-6.bin` — 100 %,
-  7.1 с, `prog_time=6306` мс, 2.31 КБ/с, `prog_status=ok`; `done: ok, 13764 bytes,
-  5961 ms` (verify/reset), `state=idle`, `lastInstalledVersion=6`,
-  `/progclient/check` — up-to-date, ошибок нет.
-
-
-### Сессия 2026-12-17: module_uart2tcp — гонки, сброс буферов, term.min.js
-
-- **Конкурентность (`module_uart2tcp_engine.cpp`):** доступ к ring-буферам, счётчикам и
-  `_lastActivityMs` из `loop()` (Core 1) и `wsEvent()` (`async_tcp`, Core 0) закрыт
-  `SysLockGuard`; `_uart.read/write`, `_tcp.read`, `send(MSG_DONTWAIT)`, `_ws.client/binary`
-  вынесены вне лока; WS-коммит `_rxTail` — только при совпадении `_session/_wsClientId`.
-- **Сеанс:** при старте TCP/WS сбрасываются оба ring-буфера, `_rxBytes/_txBytes` и FIFO UART
-  (TCP — в `tcpAccept()`, WS — через `_flushUartReq` в начале `loop()`); добавлен
-  `core_wifi.notifyApClientActivity()` в `tcpAccept()`. Закрытие сеанса обнуляет счётчики;
-  `WS_EVT_DISCONNECT` сбрасывает `_lastPublishMs = 0`. При отсутствии сеанса UART
-  дренируется без записи в ring; переполнение `_rxRing`/`_txRing` учитывается в `_dropped`.
-- **Прочее:** `handleSave()`/`saveNow()` не дублируют `SetTask`; idle-таймаут — 64-битное
-  произведение; удалено неиспользуемое поле `U2tWsGate::_deny`; в
-  `module_uart2tcp.ini` возвращён env `esp32-uart2tcp-macros` (наследует `env:esp32_macro`);
-  include guard'ы/`DEBUGUART2TCP` переведены на `#if`/`#endif` без `#elif`/`#else`/`#ifdef`.
-- **Веб-терминал:** удалены `xterm.min.js`, `xterm.min.css`, `addon-fit.min.js` (~495 КБ);
-  добавлен `web/term.min.js` (4 306 Б) — `window.Terminal` + `window.FitAddon` с поддержкой
-  `\r`-перезаписи с ANSI-цветами, SGR, `\x1b[2J`, `\x1b[K`, ввода/вставки и `scrollback`.
-  Суммарный объём `src/module_uart2tcp/web/` уменьшился с 516 871 Б до 26 346 Б.
-- **Документация:** создан `src/module_uart2tcp/README.md`, обновлены `AGENTS.md` модуля,
-  `HIL_TESTING.md` и этот файл.
-- **Сборки (последовательно):** `esp32-uart2tcp`, `esp32-uart2tcp-isp`,
-  `esp32-uart2tcp-swd`, `esp32-uart2tcp-rpico`, `esp32-uart2tcp-macros` — SUCCESS.
-
-
-### Сессия 2026-12-17: имена проектов `-`/`_`, карточки target-firmwares
-
-- **`module_progclient/web/project.html`:** имя проекта 1–10 символов `[A-Za-z0-9_-]`
-  (добавлены дефис и подчёркивание); пробелы/спецсимволы удаляются при вводе и сохранении;
-  лимиты длины не менялись (`PROJECT_NAME_MAX_LEN=16` в прошивке, `TARGET_PROJECT_MAX_LEN=16`
-  и имя файла ≤30 на сервере). Прошивка не пересобиралась.
-- **`otasyncer-server`:** project-валидация допускает `[A-Za-z0-9_-]` (chip — по-прежнему
-  `[A-Za-z0-9_]`); тесты дополнены (23 PASS); сохранение auto-ingest сбрасывает статус/снимок
-  и немедленно будит daemon-поток; переименование проекта сразу обновляет project на
-  онлайн-программаторах (`GET /project/save`, затем `/progclient/check` при enabled) и
-  возвращает `device_updates`; UI сохраняет статус операций после перерисовки карточек.
-- **Живая проверка:** новый `project.html` залит через `/fs/upload` на все 4 программатора
-  (`192.168.88.116`, `.114`, `.115`, `.117`); переименование карточки RP2040
-  (`ololo_rp20` → `ololo-rp20` → обратно) сразу применилось на `192.168.88.115`;
-  auto-ingest save применился мгновенно (статус обновлён сразу, файл подхвачен после
-  штатной проверки стабильности).
-- **Документация:** обновлены `src/module_progclient/AGENTS.md`,
-  `otasyncer-server/AGENTS.md` и этот файл.
-
-
-### Сессия 2026-12-17: STM32F411 через progclient — deadlock systemLock/AsyncTCP
-
-- **Симптом:** при прошивке STM32F411 через `module_progclient` (сервер `otasyncer-server`)
-  с открытой страницей `/project.html` ESP32 падал по `Task watchdog` (`async_tcp`) на 5–50 %
-  прошивки; после перезагрузки авто-повтор получал `ack=4/7` и
-  `Flash write error at address 0x08000000` до сброса/перезагрузки STM32. Ручная прошивка
-  через `/prog.html` в те же моменты проходила; после сброса цели «чудом» проходила и
-  клиентская прошивка.
-- **Причина:** `loop()` держит `systemLock` на время `TaskManager()`; `flashStep()` под
-  этим локом выполнял блок записи 1024 Б (~1.5 с) и mass erase (~3 с). Задача `async_tcp`
-  с HTTP-запросом (`/progclient/status`) блокировалась на `systemLock`, очередь событий
-  AsyncTCP (32) переполнялась, lwIP tcpip-поток вставал в `xQueueSend(..., portMAX_DELAY)`;
-  последующий `request->send()` → `tcpip_api_call()` бесконечно ждал tcpip-поток →
-  deadlock и WDT-сброс посреди прошивки.
-- **Исправлено:** в `src/module_program/submodule_swd` шаг записи ограничен 64 Б
-  (`SWD_FLASH_CHUNK_MAX`), mass erase разбит на `FLASH_ERASE_START`/`FLASH_ERASE_WAIT`
-  (`stm32f4_mass_erase_start/finish`, `stm32f1_erase_start`), добавлен `stm32Fx_rst()` перед
-  стартом (восстановление цели после прерывания), ожидание power-up ACK DP в
-  `stm32Fx_abort_all()`, `stm32Fx_halt()` — 3 попытки, проверка ACK в `swd_recover_line()`.
-  В `src/module_progclient` убран повторный спам `lastError` в error-состоянии
-  (`setErrorOnce` только при новой ошибке).
-- **HIL (COM4, `192.168.88.114`, env `esp32-swd-progclient`):** два цикла подряд через
-  сервер (v8/v9, `.bin` 20 372 Б) при активном опросе `/progclient/status`: 100 % за ~36.5 с,
-  `prog_status=ok`, `state=idle`, `flashed ok=true`, без `task_wdt`. Сборки
-  `esp32-swd-progclient` и `esp32-swd` — SUCCESS. Сервер `otasyncer-server` запущен на `:8080`.
-- **Документация:** обновлены `src/module_program/AGENTS.md`,
-  `src/module_progclient/AGENTS.md` и этот файл.
-
-
+- **Apply/save и resource-bus (`<namespace>.save`):** компоненты без resource-bus
+  (`module_rgb`, `module_lcd-i2c`, `module_ds3231`, `device_clock-mech`,
+  `device_mech-ring`) не имеют ни `regFunc`, ни функции сохранения — их веб-обработчики
+  сохраняют напрямую, из макросов они недоступны. При добавлении resource-bus любому
+  компоненту сразу реализовывать `<namespace>.save` (эталон —
+  `device_electronica7_rgb::saveNow()`); масштабирование правила apply/save на эти
+  компоненты — отдельная задача.
+- **`handleSave` — только изменённые поля:** `core_sys::html_system_Save()` и slot-формы
+  `/api/wifi/slot/N` всё ещё сохраняют конфиг целиком (в `core_wifi` `/wifi/sysconf` и
+  `core_ntp` уже сделано). Нужно писать только реально изменённые поля.
+- **UI `macros.html` не проверялся в браузере:** интерактив (перетаскивание `.splitter`,
+  независимость чекбоксов `SEL`/`CUR_EDIT`, `indeterminate` чекбокса «выделить всё»,
+  кнопки start/stop) собран, но вживую не тестировался.
+- **`module_program` ISP — редкая `Chip offline - unable to read signature`** на
+  ATmega328P: один промежуточный цикл autoFlash не прочитал сигнатуру; повторные и
+  ручные прошивки прошли. Не локализовано: проверить питание/линии SPI/RESET, логи
+  `[M_ISP]` (`chipSignRead`, `pmode_*`, `chipCheckStep`), ретраи и тайминги поиска чипа.
+- **`module_program` — терминальные команды программатора:** активных команд нет
+  (`flash`/`flash2`/`stm32`/`swdf`/`avr` удалены). Планируются `isp`/`swd` (OPEN-9).
+  Для будущих HIL полезно завести `SWD_RST_PIN` по аналогии с RP2040.
+- **`module_macros` — refs при массовом переименовании/удалении:** при удалении
+  `unregisterFile()` освобождает активный runtime до сдвига `_files`; при будущих
+  доработках массового переименования/удаления проверять отсутствие висячих Lua-refs.
+- **Низкий приоритет (аудит ядра):**
+  - `core_state::regEnum()` хранит сырые `const char*` из `enumVals` (контракт «строки
+    живут вечно»; сейчас все вызовы статические, но хрупко);
+  - `applyValue()` для ресурса `*.mode` с async write-функцией не вызывает `save_mode`
+    (сейчас все `.mode` sync).
+- **Перед релизом:** прогнать host-тесты ядра `tests/scripts/run_core.sh` (L1+L2+L3).

@@ -245,7 +245,7 @@ core_sys.addTimeSource("ntp", 100, ntpGetTime, nullptr, ntpStatus);
 подпутей (`request->url().startsWith(_uri + "/")`), поэтому подмаршруты
 (`/recover/status`, `/recover/reset`) должны регистрироваться **до** `"/recover"`:
 иначе GET `/recover/status` перехватывается файловым обработчиком `/recover` и отдаёт
-страницу вместо CVT-ответа (симптом на стенде 2026-12-14).
+страницу вместо CVT-ответа.
 
 ## Слоистая структура
 
