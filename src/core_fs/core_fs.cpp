@@ -290,9 +290,14 @@ void CLASS_CORE_FS::handleDelete(AsyncWebServerRequest* request) {
 
 void CLASS_CORE_FS::resetUpload() {
     if (_uploadFile) { _uploadFile.close(); }
+    if (_uploadBusyHeld) {
+        core_state.busyRelease(CORE_FS_UPLOAD_BUSY_OWNER);
+        _uploadBusyHeld = false;
+    }
     _uploadActive = false;
     _uploadOpened = false;
     _uploadError = 0;
+    _uploadBusyText = "";
     _uploadPath = "";
     _uploadSize = 0;
     _uploadReq = nullptr;
@@ -361,6 +366,18 @@ bool CLASS_CORE_FS::uploadPrepare(AsyncWebServerRequest* request) {
         return false;
     }
 
+    // Глобальная занятость: загрузка не должна начинаться при чужой аренде.
+    // Владелец "upload" общий с загрузкой файлов программатора, поэтому
+    // проверяем isBusy() до захвата, чтобы не «присоединиться» к чужой аренде.
+    _uploadBusyText = "";
+    if (core_state.isBusy() ||
+        !core_state.busyAcquire(CORE_FS_UPLOAD_BUSY_OWNER, CORE_FS_UPLOAD_BUSY_LEASE_MS)) {
+        _uploadBusyText = core_state.busyErrorText();
+        _uploadError = 409;
+        return false;
+    }
+    _uploadBusyHeld = true;
+
     _uploadFile = _fs->open(path, "w");
     if (!_uploadFile) {
         _uploadError = 500;
@@ -390,6 +407,11 @@ void CLASS_CORE_FS::handleUploadChunk(AsyncWebServerRequest* request, uint8_t* d
     int error = 0;
     if (next > CORE_FS_MAX_UPLOAD) { error = 413; }
     if (total > 0 && index + len > total) { error = 413; }
+    if (error == 0 && _uploadBusyHeld && !core_state.busyRenew(CORE_FS_UPLOAD_BUSY_OWNER)) {
+        _uploadBusyText = core_state.busyErrorText();
+        _uploadBusyHeld = false;
+        error = 409;
+    }
 
     if (error == 0 && _uploadFile.write(data, len) != len) { error = 500; }
 
@@ -408,16 +430,21 @@ void CLASS_CORE_FS::handleUploadDone(AsyncWebServerRequest* request) {
         // Пустое тело: создаём 0-byte файл.
         if (!uploadPrepare(request)) {
             int code = _uploadError;
+            String busyText = _uploadBusyText;
             resetUpload();
             if (code == 413) { return sendError(request, 413, "TOO LARGE"); }
             if (code == 507) { return sendError(request, 507, "NO SPACE"); }
-            if (code == 409) { return sendError(request, 409, "BUSY"); }
+            if (code == 409) {
+                return sendError(request, 409,
+                                 busyText.length() > 0 ? busyText.c_str() : "BUSY");
+            }
             if (code == 400) { return sendError(request, 400, "BAD PATH"); }
             return sendError(request, code == 401 ? 401 : 500, "OPEN FAILED");
         }
     }
 
     int code = _uploadError;
+    String busyText = _uploadBusyText;
     if (_uploadFile) { _uploadFile.close(); }
 
     if (code != 0) {
@@ -426,7 +453,10 @@ void CLASS_CORE_FS::handleUploadDone(AsyncWebServerRequest* request) {
         if (code == 401) { return request->requestAuthentication(); }
         if (code == 413) { return sendError(request, 413, "TOO LARGE"); }
         if (code == 507) { return sendError(request, 507, "NO SPACE"); }
-        if (code == 409) { return sendError(request, 409, "BUSY"); }
+        if (code == 409) {
+            return sendError(request, 409,
+                             busyText.length() > 0 ? busyText.c_str() : "BUSY");
+        }
         if (code == 400) { return sendError(request, 400, "BAD PATH"); }
         if (code == 503) { return sendError(request, 503, "FS NOT READY"); }
         return sendError(request, 500, "WRITE FAILED");

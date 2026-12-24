@@ -22,6 +22,10 @@
 #define NTPSERVER_DFLT2 "0.gentoo.pool.ntp.org"
 #define NTP_TIMEOUT 5000 // milliseconds
 
+// Глобальный флаг занятости: владелец и срок аренды ручной синхронизации (мс)
+#define NTP_BUSY_OWNER              "ntp"
+#define NTP_BUSY_LEASE_MS           15000UL
+
 typedef struct {
     String ntpServerName0;
     String ntpServerName1;

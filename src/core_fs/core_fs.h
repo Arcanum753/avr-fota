@@ -61,6 +61,9 @@ protected:
     // (клиент оборвал соединение, handleUploadDone не пришёл).
     AsyncWebServerRequest* _uploadReq = nullptr;
     uint32_t _uploadStartMs = 0;
+    // Аренда глобального busy на время входящей загрузки.
+    bool     _uploadBusyHeld = false;
+    String   _uploadBusyText;
 };
 
 extern CLASS_CORE_FS core_fs;

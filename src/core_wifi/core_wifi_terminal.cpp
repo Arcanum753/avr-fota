@@ -294,6 +294,10 @@ void CLASS_CORE_WIFI::s_terminalCmd() {
     }
 
     if (strcmp(sub, "apply") == 0) {
+        if (core_state.isBusy()) {
+            Serial.printf("%s\r\n", core_state.busyErrorText().c_str());
+            return;
+        }
         int n = (core_wifi._lastTouchedSlot >= 0) ? core_wifi._lastTouchedSlot
                 : (core_wifi._activeSlot >= 0) ? core_wifi._activeSlot : 0;
         strWifiConfig c;
@@ -316,6 +320,10 @@ void CLASS_CORE_WIFI::s_terminalCmd() {
     }
 
     if (strcmp(sub, "connect") == 0) {
+        if (core_state.isBusy()) {
+            Serial.printf("%s\r\n", core_state.busyErrorText().c_str());
+            return;
+        }
         char* nArg = term.getNext();
         long n = 0;
         if (nArg == nullptr || !ns_core_terminal::parseIntStrict(String(nArg), n, 0, 3)) {

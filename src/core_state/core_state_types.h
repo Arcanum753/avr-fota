@@ -31,6 +31,7 @@
 #define CORE_STATE_NS_LEN            24
 #define CORE_STATE_FIELD_LEN         32
 #define CORE_STATE_NS_NAME_LEN       24
+#define CORE_STATE_BUSY_OWNER_LEN    16   // владелец глобального busy (с нулём)
 
 // ============================================================
 // Коды возврата шины (отрицательные — ошибки ядра)

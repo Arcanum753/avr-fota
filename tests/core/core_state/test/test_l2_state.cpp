@@ -409,6 +409,151 @@ static void test_system_mode_not_persisted(void) {
 }
 
 // ============================================================
+// Глобальный busy (аренда с продлением)
+// ============================================================
+static void test_busy_acquire_release(void) {
+    TestState st;
+    TEST_ASSERT_FALSE(st.isBusy());
+    TEST_ASSERT_TRUE(st.busyAcquire("ring", 1000));
+    TEST_ASSERT_TRUE(st.isBusy());
+    TEST_ASSERT_TRUE(st.isBusyOwner("ring"));
+    TEST_ASSERT_EQUAL_STRING("ring", st.busyOwner().c_str());
+    TEST_ASSERT_TRUE(st.busyRelease("ring"));
+    TEST_ASSERT_FALSE(st.isBusy());
+    TEST_ASSERT_EQUAL_STRING("", st.busyOwner().c_str());
+
+    // Некорректные аргументы.
+    TEST_ASSERT_FALSE(st.busyAcquire(nullptr, 1000));
+    TEST_ASSERT_FALSE(st.busyAcquire("", 1000));
+    TEST_ASSERT_FALSE(st.busyAcquire("ring", 0));
+    TEST_ASSERT_FALSE(st.busyAcquire("toolongowner12345", 1000));
+}
+
+static void test_busy_foreign_and_nested(void) {
+    TestState st;
+    TEST_ASSERT_TRUE(st.busyAcquire("ring", 1000));
+    // Чужой захват/освобождение/продление не влияют на аренду.
+    TEST_ASSERT_FALSE(st.busyAcquire("prog", 1000));
+    TEST_ASSERT_FALSE(st.busyRelease("prog"));
+    TEST_ASSERT_FALSE(st.busyRenew("prog"));
+    TEST_ASSERT_TRUE(st.isBusyOwner("ring"));
+
+    // Вложенный захват тем же владельцем.
+    TEST_ASSERT_TRUE(st.busyAcquire("ring", 1000));
+    TEST_ASSERT_TRUE(st.busyRelease("ring"));
+    TEST_ASSERT_TRUE(st.isBusyOwner("ring"));
+    TEST_ASSERT_TRUE(st.busyRelease("ring"));
+    TEST_ASSERT_FALSE(st.isBusy());
+    // Лишний release.
+    TEST_ASSERT_FALSE(st.busyRelease("ring"));
+}
+
+static void test_busy_transfer(void) {
+    TestState st;
+    TEST_ASSERT_FALSE(st.busyTransfer("progclient", "prog", 1000));
+    TEST_ASSERT_TRUE(st.busyAcquire("progclient", 1000));
+    // При depth > 1 передача запрещена.
+    TEST_ASSERT_TRUE(st.busyAcquire("progclient", 1000));
+    TEST_ASSERT_FALSE(st.busyTransfer("progclient", "prog", 1000));
+    TEST_ASSERT_TRUE(st.busyRelease("progclient"));
+    // Не тот владелец.
+    TEST_ASSERT_FALSE(st.busyTransfer("ring", "prog", 1000));
+    // Успешная передача без освобождения.
+    TEST_ASSERT_TRUE(st.busyTransfer("progclient", "prog", 1000));
+    TEST_ASSERT_TRUE(st.isBusy());
+    TEST_ASSERT_TRUE(st.isBusyOwner("prog"));
+    TEST_ASSERT_FALSE(st.busyRelease("progclient"));
+    TEST_ASSERT_TRUE(st.busyRelease("prog"));
+    TEST_ASSERT_FALSE(st.isBusy());
+}
+
+static void test_busy_renew_and_expire(void) {
+    TestState st;
+    TEST_ASSERT_TRUE(st.busyAcquire("otaclient", 1000));
+    mockMillisAdvance(800);
+    TEST_ASSERT_TRUE(st.busyRenew("otaclient"));
+    mockMillisAdvance(800);
+    // Без продления аренда истекла бы на 1000 мс.
+    TEST_ASSERT_TRUE(st.isBusyOwner("otaclient"));
+    mockMillisAdvance(201);
+    // Просрочка снимается лениво в API.
+    TEST_ASSERT_FALSE(st.isBusy());
+    TEST_ASSERT_FALSE(st.busyRenew("otaclient"));
+    TEST_ASSERT_TRUE(st.busyAcquire("ring", 1000));
+}
+
+static void test_busy_millis_wrap(void) {
+    TestState st;
+    mockMillisSet(0xFFFFFF00u);
+    TEST_ASSERT_TRUE(st.busyAcquire("ring", 500));
+    mockMillisAdvance(400);
+    TEST_ASSERT_TRUE(st.isBusyOwner("ring"));
+    mockMillisAdvance(200);
+    TEST_ASSERT_FALSE(st.isBusy());
+}
+
+static void test_busy_resources_and_event(void) {
+    TestState st;
+    st.register_resources();
+    // Начальные значения read-only ресурсов.
+    TEST_ASSERT_TRUE(st.has("system.busy"));
+    TEST_ASSERT_TRUE(st.has("system.busy_owner"));
+    TEST_ASSERT_FALSE(st.getBool("system.busy", true));
+    TEST_ASSERT_EQUAL_STRING("", st.getStr("system.busy_owner", "x").c_str());
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_READONLY, st.setBool("system.busy", true));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_READONLY, st.setStr("system.busy_owner", "q"));
+
+    Spy spy;
+    st.on("system.busy_changed", onEvtCb, &spy);
+
+    // API не публикует ресурсы/события — только loop().
+    TEST_ASSERT_TRUE(st.busyAcquire("ring", 1000));
+    TEST_ASSERT_FALSE(st.getBool("system.busy"));
+    TEST_ASSERT_EQUAL_INT(0, spy.calls);
+    st.loop();
+    TEST_ASSERT_TRUE(st.getBool("system.busy"));
+    TEST_ASSERT_EQUAL_STRING("ring", st.getStr("system.busy_owner").c_str());
+    TEST_ASSERT_EQUAL_INT(1, spy.calls);
+    TEST_ASSERT_EQUAL_STRING("ring", spy.lastVal.s.c_str());
+
+    // Повторный loop() без изменения аренды не дублирует событие.
+    st.loop();
+    TEST_ASSERT_EQUAL_INT(1, spy.calls);
+
+    // Освобождение публикуется на следующем loop().
+    TEST_ASSERT_TRUE(st.busyRelease("ring"));
+    TEST_ASSERT_TRUE(st.getBool("system.busy"));
+    st.loop();
+    TEST_ASSERT_FALSE(st.getBool("system.busy"));
+    TEST_ASSERT_EQUAL_STRING("", st.getStr("system.busy_owner").c_str());
+    TEST_ASSERT_EQUAL_INT(2, spy.calls);
+    TEST_ASSERT_EQUAL_STRING("", spy.lastVal.s.c_str());
+
+    // Захват и освобождение между итерациями loop() не дают события.
+    TEST_ASSERT_TRUE(st.busyAcquire("udp", 1000));
+    TEST_ASSERT_TRUE(st.busyRelease("udp"));
+    st.loop();
+    TEST_ASSERT_EQUAL_INT(2, spy.calls);
+    TEST_ASSERT_FALSE(st.getBool("system.busy"));
+}
+
+static void test_busy_expire_via_loop(void) {
+    TestState st;
+    st.register_resources();
+    Spy spy;
+    st.on("system.busy_changed", onEvtCb, &spy);
+    TEST_ASSERT_TRUE(st.busyAcquire("prog", 500));
+    st.loop();
+    TEST_ASSERT_EQUAL_INT(1, spy.calls);
+
+    mockMillisAdvance(501);
+    st.loop();
+    TEST_ASSERT_FALSE(st.getBool("system.busy"));
+    TEST_ASSERT_EQUAL_STRING("", st.getStr("system.busy_owner").c_str());
+    TEST_ASSERT_EQUAL_INT(2, spy.calls);
+}
+
+// ============================================================
 // Каталог
 // ============================================================
 static void test_catalog(void) {
@@ -475,6 +620,14 @@ int main(int, char**) {
     RUN_TEST(test_apply_value_mode_saves_only_mode);
     RUN_TEST(test_module_mode_without_save_mode);
     RUN_TEST(test_system_mode_not_persisted);
+
+    RUN_TEST(test_busy_acquire_release);
+    RUN_TEST(test_busy_foreign_and_nested);
+    RUN_TEST(test_busy_transfer);
+    RUN_TEST(test_busy_renew_and_expire);
+    RUN_TEST(test_busy_millis_wrap);
+    RUN_TEST(test_busy_resources_and_event);
+    RUN_TEST(test_busy_expire_via_loop);
 
     RUN_TEST(test_catalog);
     RUN_TEST(test_value_to_kind);

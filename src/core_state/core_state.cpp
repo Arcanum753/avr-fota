@@ -46,6 +46,15 @@ void CLASS_CORE_STATE::register_resources() {
     regEnum("mode", CORE_MODE_COUNT, coreModeNames, "system mode");
     regEvent("mode_changed", "system mode changed");
 
+    regState("busy", BusValue::BOOL, "global busy flag", false);
+    regState("busy_owner", BusValue::STR, "current busy owner", false);
+    regEvent("busy_changed", "global busy changed");
+    // Начальные значения read-only ресурсов (до первого изменения аренды).
+    int bi = findRes("system.busy");
+    if (bi >= 0) { _res[bi].value = BusValue::bo(false); }
+    int oi = findRes("system.busy_owner");
+    if (oi >= 0) { _res[oi].value = BusValue::str(String("")); }
+
     clearNamespace();
 }
 

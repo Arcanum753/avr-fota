@@ -5,6 +5,7 @@
 
 #include "core_ntp/core_ntp.h"
 #include "core_ntp/common_module.h"
+#include "core_state/core_state.h"
 
 #include "core_terminal/core_terminal.h"
 #include "core_terminal/common_module.h"
@@ -30,6 +31,8 @@ void CLASS_CORE_NTP::terminalRegister() {
 
 bool CLASS_CORE_NTP::forceSync() {
     if (!updateTimeFromNTP || !_ntpStarted) { return false; }
+    if (!core_state.busyAcquire(NTP_BUSY_OWNER, NTP_BUSY_LEASE_MS)) { return false; }
+    _syncBusyHeld = true;
     // getTime() асинхронный: инициирует запрос, результат приходит в колбэк.
     (void)NTP.getTime();
     return true;
@@ -104,8 +107,16 @@ void CLASS_CORE_NTP::s_terminalCmd() {
     }
 
     if (strcmp(sub, "sync") == 0) {
+        if (core_state.isBusy()) {
+            Serial.printf("%s\r\n", core_state.busyErrorText().c_str());
+            return;
+        }
         if (!core_ntp.forceSync()) {
-            Serial.println("NTP is not running (period 0 or provider not started).");
+            if (core_state.isBusy()) {
+                Serial.printf("%s\r\n", core_state.busyErrorText().c_str());
+            } else {
+                Serial.println("NTP is not running (period 0 or provider not started).");
+            }
             return;
         }
         Serial.println("NTP sync requested.");

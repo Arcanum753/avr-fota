@@ -414,7 +414,13 @@ void CLASS_CORE_WIFI::send_scanwifi_trigger(AsyncWebServerRequest *request) {
         json += "\"status\":\"already_running\"";
         DEBUG_CORE_WIFI("Scan already running\n");
     } else {
+        if (core_state.isBusy() ||
+            !core_state.busyAcquire(WIFI_BUSY_OWNER, WIFI_BUSY_LEASE_MS)) {
+            request->send(409, "text/plain", core_state.busyErrorText());
+            return;
+        }
         WiFi.scanNetworks(true);
+        _scanBusyHeld = true;
         json += "\"status\":\"started\"";
         DEBUG_CORE_WIFI("Scan triggered\n");
     }
@@ -426,6 +432,10 @@ void CLASS_CORE_WIFI::send_scanwifi_trigger(AsyncWebServerRequest *request) {
 void CLASS_CORE_WIFI::send_network_configuration_html(AsyncWebServerRequest *request) {
 	// DEBUG_CORE_WIFI(__FUNCTION__);	DEBUG_CORE_WIFI("\r\n");
 	int _saveIn = -1;
+	if (request->args() > 0 && core_state.isBusy()) {
+		request->send(409, "text/plain", core_state.busyErrorText());
+		return;
+	}
 	if (request->args() > 0)  // Save Settings
 	{
 		//String temp = "";
@@ -489,6 +499,15 @@ void CLASS_CORE_WIFI::handle_slot_post(AsyncWebServerRequest *request, int slot)
             request->_tempObject = NULL;
         }
         return request->requestAuthentication();
+    }
+
+    if (core_state.isBusy()) {
+        if (request->_tempObject) {
+            free(request->_tempObject);
+            request->_tempObject = NULL;
+        }
+        request->send(409, "text/plain", core_state.busyErrorText());
+        return;
     }
     
     if (request->_tempObject != NULL) {
