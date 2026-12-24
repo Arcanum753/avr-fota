@@ -95,6 +95,8 @@ private:
     volatile bool _pendingStop = false;
     // Провайдер TimeLib запущен (NTP.begin() выполнен).
     bool _ntpStarted = false;
+    // Держим busy ("ntp") на время ручной синхронизации до колбэка/таймаута.
+    bool _syncBusyHeld = false;
 };
 
 extern CLASS_CORE_NTP core_ntp;

@@ -93,6 +93,17 @@ public:
     void setAsyncOwner(void* ownerToken);
     void asyncCancelFor(void* ownerToken);
 
+    // --- Глобальный флаг занятости (аренда с продлением) ---
+    // Аренда эксклюзивная; повторный захват тем же владельцем увеличивает depth.
+    bool   busyAcquire(const char* owner, uint32_t leaseMs);
+    bool   busyRenew(const char* owner);
+    bool   busyRelease(const char* owner);
+    bool   busyTransfer(const char* from, const char* to, uint32_t leaseMs);
+    bool   isBusy();
+    bool   isBusyOwner(const char* owner);
+    String busyOwner();
+    String busyErrorText();
+
     // --- Режимы ---
     int setMode(int m);
     int getMode();
@@ -141,6 +152,8 @@ private:
     void dispatchEvents();
     void processAsyncTimeouts();
     void processModeTimeouts();
+    bool busyExpireLocked(uint32_t nowMs);
+    void processBusy();
 
 protected:
 #if defined(ESP32)
@@ -246,6 +259,25 @@ protected:
     uint32_t    _opTimeoutMs = 0;     // абсолютный таймаут длительной операции
     bool        _opHasTimeout = false;
     uint8_t     _opPrio = 50;
+
+    // Глобальный busy: короткая критическая секция, без String/логов внутри.
+    struct BusyLease {
+        bool     active = false;
+        char     owner[CORE_STATE_BUSY_OWNER_LEN] = { 0 };
+        uint8_t  depth = 0;
+        uint32_t leaseMs = 0;
+        uint32_t deadlineMs = 0;
+    };
+#if defined(ESP32)
+    portMUX_TYPE _busyMux = portMUX_INITIALIZER_UNLOCKED;
+#endif
+    BusyLease    _busy;
+    uint32_t     _busyGen = 0;
+    uint32_t     _busyPublishedGen = 0;
+    bool         _busyPublishedActive = false;
+    char         _busyPublishedOwner[CORE_STATE_BUSY_OWNER_LEN] = { 0 };
+    bool         _busyExpireLogPending = false;
+    char         _busyExpiredOwner[CORE_STATE_BUSY_OWNER_LEN] = { 0 };
 
     // Конфиг
     uint32_t    _testTimeoutMs = 1800000UL;   // 30 мин

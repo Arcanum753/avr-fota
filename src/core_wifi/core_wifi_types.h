@@ -60,6 +60,10 @@
 #define WIFI_AP_HOLD_MIN_MAX        60   // 0..60, 0 = бесконечно
 #define WIFI_AP_HOLD_DEFAULT_SEC    300  // 5 мин — ожидание при _apHoldMin == 0
 
+// Глобальный флаг занятости: владелец и срок аренды ручной сетевой операции (мс)
+#define WIFI_BUSY_OWNER             "wifi"
+#define WIFI_BUSY_LEASE_MS          30000UL
+
 typedef struct {
     String ssid;
     String password;

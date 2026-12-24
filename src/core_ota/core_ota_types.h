@@ -36,6 +36,10 @@
 #define OTA_ST_DONE     3
 #define OTA_ST_ERROR    4
 
+// Глобальный флаг занятости: владелец и срок аренды OTA (мс)
+#define OTA_BUSY_OWNER      "ota"
+#define OTA_BUSY_LEASE_MS   60000UL
+
 enum UpdateTypeFile {
        FILE_TYPE_UNSUPPORTED = -1
     ,  FILE_TYPE_FIRMWARE = 0

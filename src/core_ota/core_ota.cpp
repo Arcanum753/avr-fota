@@ -272,6 +272,12 @@ void CLASS_CORE_OTA::html_filename_check(AsyncWebServerRequest *request) {
 void CLASS_CORE_OTA::updateFileExecute (AsyncWebServerRequest *request) {
 	DEBUGOTA(__FUNCTION__);	DEBUGOTA("\r\n");
 
+	// Аренда busy на загрузку завершена (успех, ошибка или отказ).
+	if (_otaBusyHeld) {
+		core_state.busyRelease(OTA_BUSY_OWNER);
+		_otaBusyHeld = false;
+	}
+
 	// Ответ уже отправлен из upload-обработчика (ошибка валидации/записи):
 	// повторный send недопустим, AsyncWebServer рассчитан на один ответ.
 	if (_otaUploadResponseSent) {
@@ -332,6 +338,15 @@ void CLASS_CORE_OTA::updateFileExecute (AsyncWebServerRequest *request) {
 void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final) {
     String values = "";
     int updatePartition = 1;
+
+    // Освобождение аренды busy при ошибке прямо из upload-колбэка:
+    // если ответ уже отправлен здесь, updateFileExecute() может не вызваться.
+    auto releaseOtaBusy = [this]() {
+        if (_otaBusyHeld) {
+            core_state.busyRelease(OTA_BUSY_OWNER);
+            _otaBusyHeld = false;
+        }
+    };
     
     DEBUGLOAD("index=%u, len=%u, final=%d\r\n", index, len, final);
     
@@ -343,6 +358,23 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
         _otaUploadResponseSent = false;  
         _otaUploadTotalSize = 0;
         _otaUploadStarted = true;
+
+        // Глобальная занятость: OTA-загрузка не должна начинаться при чужой аренде.
+        bool busyOk = false;
+        if (_otaBusyHeld) { busyOk = core_state.busyRenew(OTA_BUSY_OWNER); }
+        if (!busyOk) {
+            _otaBusyHeld = false;
+            if (core_state.isBusy() ||
+                !core_state.busyAcquire(OTA_BUSY_OWNER, OTA_BUSY_LEASE_MS)) {
+                String busyText = core_state.busyErrorText();
+                DEBUGOTA("OTA upload rejected: %s\r\n", busyText.c_str());
+                request->send(409, "text/plain", busyText);
+                _otaUploadErrorOccurred = true;
+                _otaUploadResponseSent = true;
+                return;
+            }
+            _otaBusyHeld = true;
+        }
         
         prepareSizesForUpdate();
         
@@ -352,6 +384,7 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
             request->send(500, "text/plain", values);
             _otaUploadErrorOccurred = true;
             _otaUploadResponseSent  = true;
+            releaseOtaBusy();
             return;
         }
         
@@ -361,6 +394,7 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
             request->send(500, "text/plain", values);
             _otaUploadErrorOccurred = true;
             _otaUploadResponseSent  = true;
+            releaseOtaBusy();
             return;
         }
 
@@ -371,6 +405,7 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
                 request->send(500, "text/plain", values);
                 _otaUploadErrorOccurred = true;
                 _otaUploadResponseSent  = true;
+                releaseOtaBusy();
                 return;
             }
         }
@@ -385,6 +420,7 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
             request->send(500, "text/plain", values);
             _otaUploadErrorOccurred = true;
             _otaUploadResponseSent  = true;
+            releaseOtaBusy();
             return;
         }
         
@@ -415,6 +451,7 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
             _otaUploadErrorOccurred = true;
             _otaUploadResponseSent  = true;
             ledMacrosUpdateError();
+            releaseOtaBusy();
             
             fsRemount();
             return;
@@ -437,6 +474,24 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
         return;
     }
     if (_otaUploadResponseSent)   { return; }
+
+    if (_otaBusyHeld && !core_state.busyRenew(OTA_BUSY_OWNER)) {
+        String busyText = core_state.busyErrorText();
+        DEBUGOTA("OTA upload lease lost: %s\r\n", busyText.c_str());
+        _otaBusyHeld = false;
+        _otaUploadErrorOccurred = true;
+        _otaUploadResponseSent = true;
+        request->send(409, "text/plain", busyText);
+        ledMacrosUpdateError();
+#if defined(ESP32)
+        Update.abort();
+#endif
+#if !defined(ESP32) && defined(ESP8266)
+        Update.end();
+#endif
+        fsRemount();
+        return;
+    }
     
     _otaUploadTotalSize += len;
     
@@ -455,6 +510,7 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
         _otaUploadErrorOccurred = true;
         _otaUploadResponseSent = true;  
         ledMacrosUpdateError();
+        releaseOtaBusy();
         
 #if defined(ESP32)
         Update.abort();
@@ -498,6 +554,7 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
 #endif
             ledMacrosUpdateError();
             core_state.signal("ota.state", BusValue::en(OTA_ST_ERROR));
+            releaseOtaBusy();
             fsRemount();
         }
     }

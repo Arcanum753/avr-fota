@@ -139,3 +139,8 @@ L4: `tests/core/core_ntp/http_api/test_ntp_api.py` (при наличии `DEVIC
 - `ntp server <0|1|2> <host>` — `ns_core_ntp::ntpServerNameValid`, длина ≤39;
   `_pendingApply=true` + `save_configNTP()`.
 - `ntp sync` → `forceSync()`: fire-and-forget `NTP.getTime()` (результат не читаем).
+  Ручной синк держит аренду `busy` с владельцем `ntp` (15 с, `_syncBusyHeld`) и освобождает её
+  по терминальным событиям синка/ошибкам (`timeSyncd`/`noResponse`/`invalidAddress`/
+  `errorSending`/`responseError`), при отключении NTP (`applyNtpRuntime`, period=0) и по
+  таймауту в `loop()`; при занятости `ntp sync` печатает `busyErrorText()`. Автоматический
+  фоновый NTP `busy` пока не проверяет.

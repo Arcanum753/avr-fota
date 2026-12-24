@@ -72,11 +72,27 @@ void CLASS_CORE_WIFI::secondTick() {
 		}
 	}
 
-	// Применение только что сохранённого конфига Wi-Fi (отложено из web-обработчика)
-	if (_applyWifiPending) {
-		_applyWifiPending = false;
-		applyWifiConfigNow();
-		return;
+	// Ручной скан: освобождаем busy по его завершении (или по истечении аренды).
+	if (_scanBusyHeld) {
+		if (!core_state.isBusyOwner(WIFI_BUSY_OWNER)) {
+			_scanBusyHeld = false;
+		} else if (WiFi.scanComplete() != WIFI_SCAN_RUNNING) {
+			core_state.busyRelease(WIFI_BUSY_OWNER);
+			_scanBusyHeld = false;
+		} else {
+			core_state.busyRenew(WIFI_BUSY_OWNER);
+		}
+	}
+
+	// Применение только что сохранённого конфига Wi-Fi (отложено из web-обработчика).
+	// При чужой занятости заявка не теряется: ждём освобождения busy.
+	if (_applyWifiPending && !core_state.isBusy()) {
+		if (core_state.busyAcquire(WIFI_BUSY_OWNER, WIFI_BUSY_LEASE_MS)) {
+			_applyWifiPending = false;
+			applyWifiConfigNow();
+			core_state.busyRelease(WIFI_BUSY_OWNER);
+			return;
+		}
 	}
 
 	// В macro-режиме целью управляет автомат согласно _target (см. applyMacroTarget).
@@ -1043,6 +1059,10 @@ int CLASS_CORE_WIFI::forceApKick() {
 }
 
 int CLASS_CORE_WIFI::forceConnect() {
+	if (core_state.isBusy()) {
+		DEBUG_CORE_WIFI("force_connect: busy (%s)\r\n", core_state.busyErrorText().c_str());
+		return BUS_ERR_BUSY;
+	}
 	if (_apClientCount > 0) {
 		DEBUG_CORE_WIFI("force_connect: busy (apc=%u)\r\n", (unsigned)_apClientCount);
 		return BUS_ERR_BUSY;
@@ -1107,6 +1127,10 @@ int CLASS_CORE_WIFI::forceConnectKick() {
 }
 
 int CLASS_CORE_WIFI::forceScan(int n) {
+	if (core_state.isBusy()) {
+		DEBUG_CORE_WIFI("force_scan: busy (%s)\r\n", core_state.busyErrorText().c_str());
+		return BUS_ERR_BUSY;
+	}
 	if (n < WIFI_SCAN_RETRIES_MIN) n = WIFI_SCAN_RETRIES_MIN;
 	if (n > WIFI_SCAN_RETRIES_MAX) n = WIFI_SCAN_RETRIES_MAX;
 	_scanSeriesLimit = (uint8_t)n;

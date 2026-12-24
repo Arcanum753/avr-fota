@@ -1,9 +1,11 @@
 #if defined(ESP32)
 #include <LittleFS.h>
+#include <Update.h>
 #include <esp32-hal-gpio.h>
 #endif
 #if !defined(ESP32) && defined(ESP8266)
 #include <LittleFS.h>
+#include <Updater.h>
 #include <avr/pgmspace.h>
 #endif
 
@@ -13,6 +15,7 @@
 #include "common/common.h"
 #include "core_ota.h"
 #include "core_sys/core_sys.h"
+#include "core_state/core_state.h"
 #include "core_led/core_led.h"
 
 // Global flag to prevent double _fs->end() crashes
@@ -58,28 +61,56 @@ bool  CLASS_CORE_OTA::ConfigureOTA( String _hostname, String _password) {
 	} else { return false;	}	
 
 
-	ArduinoOTA.onStart([]() {
+	ArduinoOTA.onStart([this]() {
+		// Аренда busy: при чужой занятости обновление не начинаем.
+		bool busyOk = false;
+		if (_arduinoOtaBusyHeld) { busyOk = core_state.busyRenew(OTA_BUSY_OWNER); }
+		if (!busyOk) {
+			_arduinoOtaBusyHeld = false;
+			if (core_state.isBusy() ||
+				!core_state.busyAcquire(OTA_BUSY_OWNER, OTA_BUSY_LEASE_MS)) {
+				DEBUGOTA("ArduinoOTA rejected: %s\r\n", core_state.busyErrorText().c_str());
+				ledMacrosUpdateError();
+#if defined(ESP32)
+				Update.abort();
+#endif
+#if !defined(ESP32) && defined(ESP8266)
+				Update.end();
+#endif
+				return;
+			}
+			_arduinoOtaBusyHeld = true;
+		}
 		ledMacrosUpdateFirmware();	// ArduinoOTA обновляет только прошивку
 		DEBUGOTA("\r\n ArduinoOTA start. \r\n");
 	});
 
 #if defined(ESP32)
-	ArduinoOTA.onEnd(std::bind([](fs::LittleFSFS* fs)
+	ArduinoOTA.onEnd(std::bind([this](fs::LittleFSFS* fs)
 #endif
 #if !defined(ESP32) && defined(ESP8266)
-	ArduinoOTA.onEnd(std::bind([](FS* fs)
+	ArduinoOTA.onEnd(std::bind([this](FS* fs)
 #endif
 	{
+		if (_arduinoOtaBusyHeld) {
+			core_state.busyRelease(OTA_BUSY_OWNER);
+			_arduinoOtaBusyHeld = false;
+		}
 		if (fs != nullptr && !_ota_fsEndCalled) {
 			fs->end();
 			_ota_fsEndCalled = true;
 		}
 		DEBUGOTA("\r\n ArduinoOTA end. \r\n");
 	}, _fs));
-	ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+	ArduinoOTA.onProgress([this](unsigned int progress, unsigned int total) {
+		if (_arduinoOtaBusyHeld) { core_state.busyRenew(OTA_BUSY_OWNER); }
 		DEBUGOTA("\t OTA update progress: %u%% \r\n", (progress / (total / 100)));
 	});
-	ArduinoOTA.onError([](ota_error_t error) {
+	ArduinoOTA.onError([this](ota_error_t error) {
+		if (_arduinoOtaBusyHeld) {
+			core_state.busyRelease(OTA_BUSY_OWNER);
+			_arduinoOtaBusyHeld = false;
+		}
 		ledMacrosUpdateError();
 		DEBUGOTA("Error[%u]: ", error);
 		if (error == OTA_AUTH_ERROR) 			{DEBUGOTA("Auth Failed\r\n");		}
@@ -128,6 +159,14 @@ int8_t CLASS_CORE_OTA::compareVersionDiffs(int32_t majorDiff, int32_t minorDiff,
 }
 
  void CLASS_CORE_OTA::loop(){
+	 // Сброс флага, если аренда ota потеряна/истекла без завершения.
+	 if (_arduinoOtaBusyHeld && !core_state.isBusyOwner(OTA_BUSY_OWNER)) {
+		 _arduinoOtaBusyHeld = false;
+	 }
+	 // При чужой занятости ArduinoOTA не обслуживаем, пока аренда ota не наша.
+	 if (!_arduinoOtaBusyHeld && core_state.isBusy()) {
+		 return;
+	 }
 	 ArduinoOTA.handle();
  }
 

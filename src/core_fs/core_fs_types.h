@@ -16,6 +16,10 @@
 #define CORE_FS_MAX_DEPTH        8
 #define CORE_FS_BLOCK_SIZE       4096UL
 
+// Глобальный флаг занятости: владелец и срок аренды входящей загрузки (мс)
+#define CORE_FS_UPLOAD_BUSY_OWNER    "upload"
+#define CORE_FS_UPLOAD_BUSY_LEASE_MS 60000UL
+
 struct FsEntry {
     String   path;
     uint32_t size;

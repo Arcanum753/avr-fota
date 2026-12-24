@@ -6,6 +6,16 @@
 #include "core_state.h"
 #include "common_module.h"
 
+#if defined(ESP32)
+#include <esp_intr_alloc.h>
+#define CORE_STATE_BUSY_ENTER() portENTER_CRITICAL(&_busyMux)
+#define CORE_STATE_BUSY_EXIT()  portEXIT_CRITICAL(&_busyMux)
+#endif
+#if !defined(ESP32)
+#define CORE_STATE_BUSY_ENTER() noInterrupts()
+#define CORE_STATE_BUSY_EXIT()  interrupts()
+#endif
+
 // Имена режимов ядра (индексы соответствуют CoreMode).
 extern const char* const coreModeNames[CORE_MODE_COUNT] = {
     "init",
@@ -740,6 +750,205 @@ void CLASS_CORE_STATE::processAsyncTimeouts() {
 }
 
 // ============================================================
+// Глобальный флаг занятости
+// ============================================================
+static bool coreStateBusyOwnerValid(const char* owner) {
+    if (owner == nullptr || owner[0] == 0) { return false; }
+    return strlen(owner) < CORE_STATE_BUSY_OWNER_LEN;
+}
+
+static void coreStateCopyBusyOwner(char* dst, const char* src) {
+    if (dst == nullptr) { return; }
+    if (src == nullptr) { src = ""; }
+    strncpy(dst, src, CORE_STATE_BUSY_OWNER_LEN - 1);
+    dst[CORE_STATE_BUSY_OWNER_LEN - 1] = 0;
+}
+
+bool CLASS_CORE_STATE::busyExpireLocked(uint32_t nowMs) {
+    if (!_busy.active) { return false; }
+    if ((int32_t)(nowMs - _busy.deadlineMs) < 0) { return false; }
+    coreStateCopyBusyOwner(_busyExpiredOwner, _busy.owner);
+    _busyExpireLogPending = true;
+    _busy.active = false;
+    _busy.owner[0] = 0;
+    _busy.depth = 0;
+    _busy.leaseMs = 0;
+    _busy.deadlineMs = 0;
+    _busyGen++;
+    return true;
+}
+
+bool CLASS_CORE_STATE::busyAcquire(const char* owner, uint32_t leaseMs) {
+    if (!coreStateBusyOwnerValid(owner) || leaseMs == 0) { return false; }
+    uint32_t nowMs = millis();
+    bool ok = false;
+
+    CORE_STATE_BUSY_ENTER();
+    busyExpireLocked(nowMs);
+    if (_busy.active) {
+        if (strcmp(_busy.owner, owner) == 0) {
+            if (_busy.depth < 255) {
+                _busy.depth++;
+                _busy.leaseMs = leaseMs;
+                _busy.deadlineMs = nowMs + leaseMs;
+                ok = true;
+            }
+        }
+    } else {
+        _busy.active = true;
+        coreStateCopyBusyOwner(_busy.owner, owner);
+        _busy.depth = 1;
+        _busy.leaseMs = leaseMs;
+        _busy.deadlineMs = nowMs + leaseMs;
+        _busyGen++;
+        ok = true;
+    }
+    CORE_STATE_BUSY_EXIT();
+    return ok;
+}
+
+bool CLASS_CORE_STATE::busyRenew(const char* owner) {
+    if (!coreStateBusyOwnerValid(owner)) { return false; }
+    uint32_t nowMs = millis();
+    bool ok = false;
+
+    CORE_STATE_BUSY_ENTER();
+    busyExpireLocked(nowMs);
+    if (_busy.active && strcmp(_busy.owner, owner) == 0) {
+        _busy.deadlineMs = nowMs + _busy.leaseMs;
+        ok = true;
+    }
+    CORE_STATE_BUSY_EXIT();
+    return ok;
+}
+
+bool CLASS_CORE_STATE::busyRelease(const char* owner) {
+    if (!coreStateBusyOwnerValid(owner)) { return false; }
+    uint32_t nowMs = millis();
+    bool ok = false;
+
+    CORE_STATE_BUSY_ENTER();
+    busyExpireLocked(nowMs);
+    if (_busy.active && strcmp(_busy.owner, owner) == 0) {
+        if (_busy.depth > 1) {
+            _busy.depth--;
+        } else {
+            _busy.active = false;
+            _busy.owner[0] = 0;
+            _busy.depth = 0;
+            _busy.leaseMs = 0;
+            _busy.deadlineMs = 0;
+            _busyGen++;
+        }
+        ok = true;
+    }
+    CORE_STATE_BUSY_EXIT();
+    return ok;
+}
+
+bool CLASS_CORE_STATE::busyTransfer(const char* from, const char* to, uint32_t leaseMs) {
+    if (!coreStateBusyOwnerValid(from) || !coreStateBusyOwnerValid(to) || leaseMs == 0) {
+        return false;
+    }
+    uint32_t nowMs = millis();
+    bool ok = false;
+
+    CORE_STATE_BUSY_ENTER();
+    busyExpireLocked(nowMs);
+    if (_busy.active && _busy.depth == 1 && strcmp(_busy.owner, from) == 0) {
+        coreStateCopyBusyOwner(_busy.owner, to);
+        _busy.leaseMs = leaseMs;
+        _busy.deadlineMs = nowMs + leaseMs;
+        _busyGen++;
+        ok = true;
+    }
+    CORE_STATE_BUSY_EXIT();
+    return ok;
+}
+
+bool CLASS_CORE_STATE::isBusy() {
+    uint32_t nowMs = millis();
+    bool active = false;
+
+    CORE_STATE_BUSY_ENTER();
+    busyExpireLocked(nowMs);
+    active = _busy.active;
+    CORE_STATE_BUSY_EXIT();
+    return active;
+}
+
+bool CLASS_CORE_STATE::isBusyOwner(const char* owner) {
+    if (!coreStateBusyOwnerValid(owner)) { return false; }
+    uint32_t nowMs = millis();
+    bool same = false;
+
+    CORE_STATE_BUSY_ENTER();
+    busyExpireLocked(nowMs);
+    same = _busy.active && strcmp(_busy.owner, owner) == 0;
+    CORE_STATE_BUSY_EXIT();
+    return same;
+}
+
+String CLASS_CORE_STATE::busyOwner() {
+    uint32_t nowMs = millis();
+    char owner[CORE_STATE_BUSY_OWNER_LEN] = { 0 };
+
+    CORE_STATE_BUSY_ENTER();
+    busyExpireLocked(nowMs);
+    if (_busy.active) { coreStateCopyBusyOwner(owner, _busy.owner); }
+    CORE_STATE_BUSY_EXIT();
+    return String(owner);
+}
+
+String CLASS_CORE_STATE::busyErrorText() {
+    String owner = busyOwner();
+    if (owner.length() == 0) { return String("Busy"); }
+    return String("Busy: ") + owner;
+}
+
+void CLASS_CORE_STATE::processBusy() {
+    uint32_t nowMs = millis();
+    bool active = false;
+    char owner[CORE_STATE_BUSY_OWNER_LEN] = { 0 };
+    uint32_t gen = 0;
+    bool logExpired = false;
+    char expiredOwner[CORE_STATE_BUSY_OWNER_LEN] = { 0 };
+
+    CORE_STATE_BUSY_ENTER();
+    busyExpireLocked(nowMs);
+    active = _busy.active;
+    if (active) { coreStateCopyBusyOwner(owner, _busy.owner); }
+    gen = _busyGen;
+    if (_busyExpireLogPending) {
+        coreStateCopyBusyOwner(expiredOwner, _busyExpiredOwner);
+        _busyExpireLogPending = false;
+        _busyExpiredOwner[0] = 0;
+        logExpired = true;
+    }
+    CORE_STATE_BUSY_EXIT();
+
+    if (logExpired) {
+        DEBUGSTATE("busy lease expired: %s\r\n", expiredOwner);
+    }
+    if (gen == _busyPublishedGen) { return; }
+    _busyPublishedGen = gen;
+
+    // Событие только при фактическом изменении опубликованного состояния:
+    // кратковременный захват и освобождение между итерациями loop() его не порождают.
+    bool changed = (active != _busyPublishedActive)
+        || (strcmp(owner, _busyPublishedOwner) != 0);
+    if (!changed) { return; }
+    _busyPublishedActive = active;
+    coreStateCopyBusyOwner(_busyPublishedOwner, owner);
+
+    int bi = findRes("system.busy");
+    if (bi >= 0) { writeRes(bi, BusValue::bo(active), false); }
+    int oi = findRes("system.busy_owner");
+    if (oi >= 0) { writeRes(oi, BusValue::str(String(owner)), false); }
+    queueEvent("system.busy_changed", BusValue::str(String(owner)));
+}
+
+// ============================================================
 // Режимы
 // ============================================================
 int CLASS_CORE_STATE::getMode() {
@@ -803,5 +1012,6 @@ void CLASS_CORE_STATE::processModeTimeouts() {
 void CLASS_CORE_STATE::loop() {
     processAsyncTimeouts();
     processModeTimeouts();
+    processBusy();
     dispatchEvents();
 }

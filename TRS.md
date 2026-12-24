@@ -240,6 +240,7 @@
 - FR-CORE-WIFI-10: Режимы `wifi.mode` (ENUM `auto`/`macro`): в `auto` работает штатный автомат без изменений; в `macro` автомат подчиняется цели `wifi.target` (ENUM `auto`/`ap`/`sta`). Гейт `wifiBusAllowed()`: все функции записи (кроме `wifi.mode` и `wifi.save`) при `mode != macro` возвращают `BUS_ERR_DENIED`; записи `set()` в runtime-состояния в `auto` принимаются, но игнорируются автоматом.
 - FR-CORE-WIFI-11: Force-команды `wifi.force_ap`, `wifi.force_ap_kick`, `wifi.force_connect`, `wifi.force_connect_kick`, `wifi.force_scan(n)`, `wifi.force_disconnect` — разовые действия, минуя приоритеты. При активном клиенте AP `force_ap`/`force_connect` — `BUS_ERR_BUSY`; SSID не найден — `BUS_ERR_NOT_FOUND`, слот не заполнен — `BUS_ERR_NOT_READY`. `setTarget(STA)` при клиентах AP откладывается до освобождения (события `sta_pending`/`sta_applied`).
 - FR-CORE-WIFI-12: Скан-серия для `target=sta`: порог пустых сканов — `scan_retries` (или лимит `force_scan`); если в серии был `GotIP` — держать STA (рескан с паузой `WIFI_RESCAN_PAUSE_SEC`), иначе после порога — фолбэк в AP. Счётчик клиентов AP (`_apClientCount`) — через `ARDUINO_EVENT_WIFI_AP_STA*` (ESP32) / `onSoftAPModeStation*` (ESP8266).
+- FR-CORE-WIFI-13: Ручные сетевые операции (`/wifi/scan`, `/wifi/sysconf`, `/api/wifi/slot/N`, `send_network_configuration_html`, `forceConnect`, `forceScan`, терминальные `wifi apply/connect`) проверяют `busy` и при занятости отказывают `409 Busy: <owner>`/`BUS_ERR_BUSY`/строкой. Скан держит аренду `wifi` (30 с, продление в `loop()`), отложенное применение `_applyWifiPending` не теряется и выполняется после освобождения. Автоматическое переподключение Wi-Fi `busy` пока не проверяет.
 
 **Ресурсы шины (namespace `wifi`):**
 - состояния: `wifi.mode` (ENUM `auto/macro`, rw, dual-функция), `wifi.target` (ENUM `auto/ap/sta`, rw, runtime), `wifi.slot` (STR, rw, runtime), `wifi.ap_hold_min` (I32, rw, runtime, 0 = бесконечно), `wifi.scan_retries` (I32, rw, 5..50, персист), `wifi.connected`/`rssi`/`ip`/`slot_name`/`ap_mode`/`ap_clients`/`ap_busy` (ro);
@@ -265,6 +266,7 @@
 - FR-CORE-NTP-2: Синхронизироваться с периодичностью `NTPperiod` (мин); TZ/DST берутся из `core_sys` (`core_sys.timeZoneHours/Minutes()`, `daylight()`) и переустанавливаются по событию `time.tz_changed`.
 - FR-CORE-NTP-3: Запускать синхронизацию по подключению Wi-Fi (`ntpOnConnected`), останавливать при потере соединения.
 - FR-CORE-NTP-4: Регистрировать источник времени `ntp` (prio 100) через `core_sys.addTimeSource(...)`; валидность — `SyncStatus() && (now-lastSync) ≤ 1800 c && t ≥ 2020-01-01`; `NTP.getTime()` для чтения не используется (асинхронный). Эталон — `src/core_ntp/AGENTS.md`.
+- FR-CORE-NTP-5: Ручной `ntp sync` (`forceSync()`) берёт аренду `ntp` (15 с), освобождает её по терминальным событиям синка/ошибкам/отключению NTP/таймауту; при занятости `ntp sync` печатает `busyErrorText()`. Автоматический фоновый NTP `busy` пока не проверяет.
 
 **Веб-маршруты:** `GET /ntp/info`; `GET /ntp/conf`; `POST /ntp.html` (сохранение); `/ntp/ver`.
 **Веб-файлы:** `ntp.html`, `config_ntp.json`.
@@ -290,6 +292,7 @@
 - FR-CORE-OTA-6: Обрабатывать `ArduinoOTA.handle()` в `loop()`.
 - FR-CORE-OTA-7: Публиковать ресурсы `ota.state` (ENUM `idle/upload/verify/done/error`) и `ota.server_reachable` (BOOL).
 - FR-CORE-OTA-8: Предоставлять расширяемые точки `registerCommonRoutes()`/`registerCustomRoutes()` и виртуальные версионные методы для наследника `module_otaclient`.
+- FR-CORE-OTA-9: Веб-загрузка OTA поднимает аренду `ota` (60 с, продление на чанках; потеря — abort/`409`; ошибки валидации/записи освобождают аренду сразу) и при чужой занятости отвечает `409 Busy: <owner>`. ArduinoOTA при чужой занятости не вызывает `handle()`; `onStart`/`onProgress` берут/продлевают аренду, при отказе — `Update.abort()`/`Update.end()`, `onEnd`/`onError` освобождают.
 
 **Веб-маршруты:** `/update/setmd5`; `/update/firmwarefilecheck`; `/update/progress`; `GET /update`; `POST /update`; `/update/ver`.
 **Веб-файлы:** `update.html`, `spark-md5.js`.
@@ -356,7 +359,7 @@
 **Каталог:** `src/core_state/` · **Класс:** `CLASS_CORE_STATE` · **Объект:** `core_state`
 **`[registry]`:** `object=core_state`, `define=CORE_STATE`, `namespace=system`, `web=1`, `loop=1`, `res=1`, `prio=100`.
 
-**Назначение:** реестр ресурсов — pull-чтение состояний, push-события, подписки, синхронные/асинхронные вызовы функций, режимы ядра с таймаутами и приоритетами, каталог для UI.
+**Назначение:** реестр ресурсов — pull-чтение состояний, push-события, подписки, синхронные/асинхронные вызовы функций, режимы ядра с таймаутами и приоритетами, глобальная аренда занятости (`busy`), каталог для UI.
 
 **Функциональные требования:**
 - FR-CORE-STATE-1: Регистрация: `regState`/`regStateAs` (BOOL/I32/F32/STR/TIME/ENUM), `regEnum`, `regEvent`, `regFunc`, `regFuncAsync`, `regFuncCode`.
@@ -370,6 +373,7 @@
 - FR-CORE-STATE-9: Каталог ресурсов для UI (`catalogToJson`); данные страницы управления модулями (`modulesInfo`, `moduleMode`).
 - FR-CORE-STATE-10: Ограничения: `CORE_STATE_MAX_RES=64`, `MAX_NS=16`, `MAX_SUBS=16`, `MAX_ASYNC=6`, `MAX_CODES=8`, `MAX_ENUM=8`, `MAX_ARGS=4`; длины имён 24/32/56.
 - FR-CORE-STATE-11: Системный тик 1 с; раздача очереди событий — в `loop()`.
+- FR-CORE-STATE-12: Глобальная эксклюзивная аренда занятости `busy` (отдельно от `system.mode`): `busyAcquire(owner, leaseMs)`, `busyRenew(owner)`, `busyRelease(owner)`, `busyTransfer(from, to, leaseMs)`, `isBusy()`, `isBusyOwner(owner)`, `busyOwner()`, `busyErrorText()`. Повторный захват тем же владельцем увеличивает `depth`; `busyTransfer` — только при `depth == 1`; `busyRenew` продлевает на сохранённый `leaseMs`; просрочка снимается лениво и в `loop()` с логом `DEBUGSTATE`. Публикуются read-only `system.busy`, `system.busy_owner` и событие `system.busy_changed` (только из `loop()`). Критическая секция короткая, без `String`/логов/очередей/`systemLock`.
 
 **Веб-маршруты:** `GET /state/catalog`, `/state/info`, `/state/set`, `/state/call`.
 **Веб-файлы:** `config_state.json`.
@@ -438,6 +442,7 @@
 - FR-CORE-FS-4: запись запрещена в режимах `ota`, `fs_update`, `prog` (`core_state.getMode()`); чтение — всегда.
 - FR-CORE-FS-5: `/secret.json` виден в списке, но `delete`/`rename` для него запрещены; `download`/`upload` разрешены для восстановления.
 - FR-CORE-FS-6: модуль не публикует ресурсы в `core_state` (`res=0`) и недоступен из макросов/Lua.
+- FR-CORE-FS-7: `/fs/upload` берёт общую аренду `upload` (60 с, продление на чанках, освобождение при завершении/ошибке/устаревании); при чужой занятости — `409 Busy: <owner>`, для локальных ошибок `409` остаётся `"BUSY"`.
 
 **Веб-маршруты:** `/fs/info`, `/fs/list`, `/fs/download`, `/fs/create`, `/fs/mkdir`, `/fs/rename`, `/fs/delete`, `/fs/upload`, `/fs/ver`.
 **Веб-файлы:** `web/filesystem.html` (пункт меню добавляется `gen_page_head.py`).

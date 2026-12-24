@@ -83,6 +83,9 @@ void CLASS_CORE_NTP::ntpUpdateStaleSec() {
 
 // Отложенные действия (веб-задача и колбэк синка) применяются здесь, в главном цикле.
 void CLASS_CORE_NTP::loop() {
+	if (_syncBusyHeld && !core_state.isBusyOwner(NTP_BUSY_OWNER)) {
+		_syncBusyHeld = false;
+	}
 	if (_pendingStop) {
 		_pendingStop = false;
 		NTP.stop();
@@ -150,6 +153,10 @@ void CLASS_CORE_NTP::ntpOnDisconected () {
 	// AsyncUDP удаляется только в loop(): из обработчика события это был бы
 	// use-after-free для пакета, пришедшего в задачу lwIP.
 	_pendingStop = true;
+	if (_syncBusyHeld) {
+		core_state.busyRelease(NTP_BUSY_OWNER);
+		_syncBusyHeld = false;
+	}
 	// Wi-Fi пропал: кэш невалиден сразу (без ожидания stale).
 	s_ntpLastSyncMs    = 0;
 	s_ntpLastSyncEpoch = 0;
@@ -178,6 +185,13 @@ void CLASS_CORE_NTP::ntpOnSyncHandler(NTPSyncEvent_t event)	{
 	if ( _ntpevent == requestSent) 		{ DEBUGNTP("NTP_requestSent \r\n"); 	}	
 	if ( _ntpevent == errorSending) 	{ DEBUGNTP("NTP_errorSending \r\n"); 	}
 	if ( _ntpevent == responseError) 	{ DEBUGNTP("NTP_responseError \r\n"); 	}
+
+	if (_syncBusyHeld &&
+	    (_ntpevent == timeSyncd || _ntpevent == noResponse || _ntpevent == invalidAddress ||
+	     _ntpevent == errorSending || _ntpevent == responseError)) {
+		core_state.busyRelease(NTP_BUSY_OWNER);
+		_syncBusyHeld = false;
+	}
 
 	// Сервер меняем только здесь (loop()). responseError сюда не входит: после
 	// него всё ещё взведён таймаут запроса, и поздний noResponse переключил бы
@@ -243,6 +257,10 @@ void CLASS_CORE_NTP::applyNtpRuntime() {
 
 	if (!updateTimeFromNTP) {
 		// period = 0 — NTP выключен: остановить провайдер и обнулить кэш.
+		if (_syncBusyHeld) {
+			core_state.busyRelease(NTP_BUSY_OWNER);
+			_syncBusyHeld = false;
+		}
 		NTP.stop();
 		_ntpStarted = false;
 		s_ntpLastSyncMs    = 0;

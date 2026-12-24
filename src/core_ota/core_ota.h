@@ -95,6 +95,10 @@ protected:
     bool _otaUploadErrorOccurred = false;
     bool _otaUploadResponseSent = false;
     bool _otaUploadStarted = false;
+
+    // Аренда глобального busy: web-загрузка и ArduinoOTA (владелец "ota").
+    bool _otaBusyHeld = false;
+    bool _arduinoOtaBusyHeld = false;
 };
 
 extern CLASS_CORE_OTA core_ota;
