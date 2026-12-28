@@ -915,10 +915,6 @@ avr-fota/
 - **UI `macros.html` не проверялся в браузере:** интерактив (перетаскивание `.splitter`,
   независимость чекбоксов `SEL`/`CUR_EDIT`, `indeterminate` чекбокса «выделить всё»,
   кнопки start/stop) собран, но вживую не тестировался.
-- **`module_program` ISP — редкая `Chip offline - unable to read signature`** на
-  ATmega328P: один промежуточный цикл autoFlash не прочитал сигнатуру; повторные и
-  ручные прошивки прошли. Не локализовано: проверить питание/линии SPI/RESET, логи
-  `[M_ISP]` (`chipSignRead`, `pmode_*`, `chipCheckStep`), ретраи и тайминги поиска чипа.
 - **`module_program` — терминальные команды программатора:** активных команд нет
   (`flash`/`flash2`/`stm32`/`swdf`/`avr` удалены). Планируются `isp`/`swd` (OPEN-9).
   Для будущих HIL полезно завести `SWD_RST_PIN` по аналогии с RP2040.
