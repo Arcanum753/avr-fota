@@ -492,18 +492,47 @@ protected:
     void processRequestTimeout ();
 
     /**
-    * Process DNS timeout. Called via eertos TimerService (ESP8266 only).
+    * Process DNS timeout. Called via eertos TimerService.
     */
     void processDNSTimeout ();
+
+    /**
+    * Отправка NTP-запроса на уже разрешённый адрес сервера.
+    */
+    time_t sendRequest ();
 
     /**
     * Eertos timer wrappers (friend functions for use with SetTimerTask).
     */
     friend void ntpResponseTimeoutTask();
     friend void ntpDnsTimeoutTask();
+    friend void ntpDnsDoneTask();
 
     static void s_dnsFound (const char *name, const ip_addr_t *ipaddr, void *callback_arg);
     void dnsFound (const ip_addr_t *ipaddr);
+
+#if NETWORK_TYPE == NETWORK_ESP32
+    // Аргумент lwIP DNS-колбэка: владелец и номер запроса (для отбрасывания
+    // устаревших ответов после таймаута/смены сервера).
+    struct DnsCallbackArg {
+        NTPClient* client;
+        uint32_t seq;
+    };
+    // Кольцо аргументов: старый DNS-запрос может завершиться уже после
+    // таймаута/нового запроса, поэтому его слот не переиспользуем сразу.
+    static const uint8_t DNS_ARG_SLOTS = 4;
+    DnsCallbackArg _dnsArgs[DNS_ARG_SLOTS];
+    uint8_t _dnsArgNext = 0;
+    volatile uint32_t _dnsSeq = 0;
+    volatile bool _dnsResultReady = false;
+    volatile bool _dnsResultOk = false;
+    volatile uint32_t _dnsResultIp = 0;
+
+    /**
+    * Применить результат DNS из задачи lwIP (вызывается в главном цикле).
+    */
+    void processDnsResult ();
+#endif
 
 #endif
 
@@ -560,6 +589,7 @@ private:
 // Forward declarations for eertos timer task functions
 void ntpResponseTimeoutTask();
 void ntpDnsTimeoutTask();
+void ntpDnsDoneTask();
 
 extern NTPClient NTP;
 

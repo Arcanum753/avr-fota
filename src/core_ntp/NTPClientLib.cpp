@@ -52,6 +52,13 @@ bool NTPClient::setNtpServerName (String ntpServerName) {
     }
 
     ntpServerName.toCharArray (_ntpServerName, SERVER_NAME_LENGTH);
+#if NETWORK_TYPE == NETWORK_ESP32
+    // Смена сервера отменяет незавершённое разрешение имени.
+    DelTimerTask (ntpDnsTimeoutTask);
+    _dnsSeq++;
+    _dnsResultReady = false;
+    dnsStatus = DNS_IDLE;
+#endif
     DEBUGLOG ("NTP server set to %s\n", _ntpServerName);
     return true;
 }
@@ -65,6 +72,13 @@ bool NTPClient::setNtpServerName (char* ntpServerName) {
     memset (_ntpServerName, 0, SERVER_NAME_LENGTH);
     strncpy (_ntpServerName, name, SERVER_NAME_LENGTH - 1);
     _ntpServerName[SERVER_NAME_LENGTH - 1] = '\0';
+#if NETWORK_TYPE == NETWORK_ESP32
+    // Смена сервера отменяет незавершённое разрешение имени.
+    DelTimerTask (ntpDnsTimeoutTask);
+    _dnsSeq++;
+    _dnsResultReady = false;
+    dnsStatus = DNS_IDLE;
+#endif
     return true;
 }
 
@@ -202,7 +216,22 @@ time_t NTPClient::getTime () {
 #if !(NETWORK_TYPE == NETWORK_W5100 || NETWORK_TYPE == NETWORK_WIFI101) && (NETWORK_TYPE == NETWORK_ESP8266 || NETWORK_TYPE == NETWORK_ESP32)
 void NTPClient::s_dnsFound (const char *name, const ip_addr_t *ipaddr, void *callback_arg) {
     (void)name;
+#if NETWORK_TYPE == NETWORK_ESP8266
     reinterpret_cast<NTPClient*>(callback_arg)->dnsFound (ipaddr);
+#endif
+#if NETWORK_TYPE == NETWORK_ESP32
+    // Колбэк lwIP (задача tcpip): не трогаем String/AsyncUDP и лог, только
+    // сохраняем результат и будим главный цикл через EERTOS.
+    DnsCallbackArg* arg = reinterpret_cast<DnsCallbackArg*>(callback_arg);
+    if ((arg == nullptr) || (arg->client == nullptr)) { return; }
+    NTPClient* self = arg->client;
+    if (arg->seq != self->_dnsSeq) { return; }
+    uint32_t ip = (ipaddr != nullptr) ? ip_addr_get_ip4_u32 (ipaddr) : 0;
+    self->_dnsResultIp = ip;
+    self->_dnsResultOk = (ipaddr != nullptr) && (ip != 0U) && (ip != 0xFFFFFFFFUL);
+    self->_dnsResultReady = true;
+    SetTask (ntpDnsDoneTask);
+#endif
 }
 
 boolean NTPClient::SyncStatus(){
@@ -214,7 +243,7 @@ boolean NTPClient::SyncStatus(){
 
 }
 
-#if NETWORK_TYPE == NETWORK_ESP8266
+#if NETWORK_TYPE == NETWORK_ESP8266 || NETWORK_TYPE == NETWORK_ESP32
 IPAddress getIPClass (const ip_addr_t *ipaddr) {
 
 	if (!ipaddr) {
@@ -227,12 +256,14 @@ IPAddress getIPClass (const ip_addr_t *ipaddr) {
     ip = IPAddress (ipaddr->addr);
 #endif
 #if !defined(ESP8266) && (defined ESP32)
-    ip = IPAddress (ipaddr->u_addr.ip4.addr);
+    ip = IPAddress (ip_addr_get_ip4_u32 (ipaddr));
 #endif
     DEBUGLOG ("%s - IPAddress: %s\n", __FUNCTION__, ip.toString ().c_str ());
     return ip;
 }
+#endif
 
+#if NETWORK_TYPE == NETWORK_ESP8266
 void NTPClient::dnsFound (const ip_addr_t *ipaddr) {
     //IPAddress ip;
 
@@ -246,11 +277,16 @@ void NTPClient::dnsFound (const ip_addr_t *ipaddr) {
        if (newTime) setTime(newTime);
     }
 }
+#endif
 
 void  NTPClient::processDNSTimeout () {
     status = unsyncd;
     dnsStatus = DNS_IDLE;
     DelTimerTask(ntpDnsTimeoutTask);
+#if NETWORK_TYPE == NETWORK_ESP32
+    _dnsSeq++;
+    _dnsResultReady = false;
+#endif
     DEBUGLOG ("%s - DNS response Timeout\n", __FUNCTION__);
     if (onSyncEvent)
         onSyncEvent (invalidAddress);
@@ -259,7 +295,61 @@ void  NTPClient::processDNSTimeout () {
 void ntpDnsTimeoutTask() {
     NTP.processDNSTimeout();
 }
+
+#if NETWORK_TYPE == NETWORK_ESP32
+void ntpDnsDoneTask() {
+    NTP.processDnsResult();
+}
+
+void NTPClient::processDnsResult () {
+    DelTimerTask(ntpDnsTimeoutTask);
+    if (!_dnsResultReady) { return; }
+    _dnsResultReady = false;
+    if (dnsStatus != DNS_REQUESTED) { return; }
+    if (_dnsResultOk) {
+        ntpServerIPAddress = IPAddress ((uint32_t)_dnsResultIp);
+        dnsStatus = DNS_IDLE;
+        DEBUGLOG ("%s - DNS name IP solved: %s\n", __FUNCTION__, ntpServerIPAddress.toString ().c_str ());
+        sendRequest ();
+    } else {
+        dnsStatus = DNS_IDLE;
+        status = unsyncd;
+        DEBUGLOG ("%s - DNS resolve failed\n", __FUNCTION__);
+        if (onSyncEvent)
+            onSyncEvent (invalidAddress);
+    }
+}
 #endif
+
+time_t NTPClient::sendRequest () {
+    DEBUGLOG ("%s - Starting UDP. IP: %s\n", __FUNCTION__, ntpServerIPAddress.toString ().c_str ());
+
+    if (ntpServerIPAddress == IPAddress(INADDR_NONE)) {
+        DEBUGLOG ("%s - IP address unset. Aborting.\n", __FUNCTION__);
+        return 0;
+    }
+    if (udp->connect (ntpServerIPAddress, DEFAULT_NTP_PORT)) {
+        udp->onPacket (std::bind (&NTPClient::processPacket, this, std::placeholders::_1));
+        DEBUGLOG ("%s - Sending UDP packet\n", __FUNCTION__);
+        if (sendNTPpacket (udp)) {
+            DEBUGLOG ("%s - NTP request sent\n", __FUNCTION__);
+            status = ntpRequested;
+            SetTimerTask(ntpResponseTimeoutTask, ntpTimeout);
+            if (onSyncEvent)
+                onSyncEvent (requestSent);
+            return 0;
+        } else {
+            DEBUGLOG ("%s - NTP request error\n", __FUNCTION__);
+            if (onSyncEvent)
+                onSyncEvent (errorSending);
+            return 0;
+        }
+    } else {
+        if (onSyncEvent)
+            onSyncEvent (noResponse);
+        return 0; // return 0 if unable to get the time
+    }
+}
 
 time_t NTPClient::getTime () {
     //IPAddress ntpServerIPAddress; //NTP server IP address
@@ -293,46 +383,63 @@ time_t NTPClient::getTime () {
     DEBUGLOG ("%s - DNS name IP solved: %s\n", __FUNCTION__, ntpServerIPAddress.toString ().c_str ());
     if (error == ERR_OK && dnsStatus == DNS_SOLVED) {
         dnsStatus = DNS_IDLE;
+        return sendRequest ();
+    }
+    return 0;
 #endif
-#if !(NETWORK_TYPE == NETWORK_ESP8266) && (NETWORK_TYPE == NETWORK_ESP32)
-    int error = WiFi.hostByName (getNtpServerName ().c_str (), ntpServerIPAddress);
-    if (error) {
-#endif
-        DEBUGLOG ("%s - Starting UDP. IP: %s\n", __FUNCTION__, ntpServerIPAddress.toString ().c_str ());
-        
-        if (ntpServerIPAddress ==  IPAddress(INADDR_NONE)) {
-			DEBUGLOG ("%s - IP address unset. Aborting.\n", __FUNCTION__);
-			//DEBUGLOG ("%s - DNS Status: %d\n", __FUNCTION__, dnsStatus);
-			return 0;
-		}
-        if (udp->connect (ntpServerIPAddress, DEFAULT_NTP_PORT)) {
-            udp->onPacket (std::bind (&NTPClient::processPacket, this, std::placeholders::_1));
-            DEBUGLOG ("%s - Sending UDP packet\n", __FUNCTION__);
-            if (sendNTPpacket (udp)) {
-                DEBUGLOG ("%s - NTP request sent\n", __FUNCTION__);
-                status = ntpRequested;
-                SetTimerTask(ntpResponseTimeoutTask, ntpTimeout);
-                if (onSyncEvent)
-                    onSyncEvent (requestSent);
-                return 0;
-            } else {
-                DEBUGLOG ("%s - NTP request error\n", __FUNCTION__);
-                if (onSyncEvent)
-                    onSyncEvent (errorSending);
-                return 0;
-            }
-        } else {
-            if (onSyncEvent)
-                onSyncEvent (noResponse);
-            return 0; // return 0 if unable to get the time
-        }
-    } else {
-        DEBUGLOG ("%s - HostByName error %d\n", __FUNCTION__, (int)error);
-        if (onSyncEvent)
-            onSyncEvent (invalidAddress);
-        return 0; // return 0 if unable to get the time
+#if NETWORK_TYPE == NETWORK_ESP32
+    DEBUGLOG ("%s\n", __FUNCTION__);
+
+    // Если DNS уже запрошен, ждём результата в processDnsResult()/таймаута.
+    if (dnsStatus == DNS_REQUESTED) {
+        if (_dnsResultReady) { processDnsResult (); }
+        return 0;
     }
 
+    if (dnsStatus == DNS_IDLE) {
+        // Числовой IP резолвить не нужно.
+        IPAddress literal;
+        if (literal.fromString (_ntpServerName)) {
+            ntpServerIPAddress = literal;
+            return sendRequest ();
+        }
+        err_t error = ERR_OK;
+        ip_addr_t ipaddress;
+        _dnsResultReady = false;
+        _dnsSeq++;
+        _dnsArgNext = (uint8_t)((_dnsArgNext + 1) % DNS_ARG_SLOTS);
+        DnsCallbackArg* arg = &_dnsArgs[_dnsArgNext];
+        arg->client = this;
+        arg->seq = _dnsSeq;
+        DEBUGLOG ("%s - Resolving DNS of %s\n", __FUNCTION__, _ntpServerName);
+        error = dns_gethostbyname (_ntpServerName, &ipaddress, (dns_found_callback)&s_dnsFound, arg);
+        DEBUGLOG ("%s - DNS result: %d\n", __FUNCTION__, (int)error);
+        if (error == ERR_INPROGRESS) {
+            dnsStatus = DNS_REQUESTED;
+            DEBUGLOG ("%s - DNS Resolution in progress\n", __FUNCTION__);
+            SetTimerTask(ntpDnsTimeoutTask, 5000);
+            return 0;
+        }
+        if (error == ERR_OK) {
+            ntpServerIPAddress = getIPClass (&ipaddress);
+            if (ntpServerIPAddress == IPAddress (0, 0, 0, 0) ||
+                ntpServerIPAddress == IPAddress (INADDR_NONE)) {
+                DEBUGLOG ("%s - DNS returned empty IP\n", __FUNCTION__);
+                if (onSyncEvent)
+                    onSyncEvent (invalidAddress);
+                return 0;
+            }
+            dnsStatus = DNS_IDLE;
+            return sendRequest ();
+        }
+        DEBUGLOG ("%s - DNS Resolution error %d\n", __FUNCTION__, (int)error);
+        if (onSyncEvent)
+            onSyncEvent (invalidAddress);
+        return 0;
+    }
+
+    return 0;
+#endif
 }
 
 void dumpNTPPacket (uint8_t* data, size_t length) {
@@ -509,11 +616,22 @@ NTPClient::~NTPClient () {
 
 bool NTPClient::stop () {
     setSyncProvider (NULL);
+#if NETWORK_TYPE == NETWORK_ESP8266 || NETWORK_TYPE == NETWORK_ESP32
+    DelTimerTask(ntpResponseTimeoutTask);
+    DelTimerTask(ntpDnsTimeoutTask);
+    status = unsyncd;
+    dnsStatus = DNS_IDLE;
+#if NETWORK_TYPE == NETWORK_ESP32
+    _dnsSeq++;
+    _dnsResultReady = false;
+#endif
+#endif
     // Free up connection resources
     if (udp) {
 #if NETWORK_TYPE == NETWORK_ESP8266 || NETWORK_TYPE == NETWORK_ESP32
         udp->close ();
-#else
+#endif
+#if !(NETWORK_TYPE == NETWORK_ESP8266) && !(NETWORK_TYPE == NETWORK_ESP32)
         udp->stop ();
 #endif
         delete (udp);
