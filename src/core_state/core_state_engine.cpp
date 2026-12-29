@@ -971,6 +971,10 @@ int CLASS_CORE_STATE::setMode(int m) {
         _opHasTimeout = false;
     }
 
+    // Синхронизируем ENUM-ресурс system.mode (writeRes эмитит state.system.mode при изменении).
+    int mi = findRes("system.mode");
+    if (mi >= 0) { writeRes(mi, BusValue::en(m), false); }
+
     queueEvent("system.mode_changed", BusValue::en(m));
     DEBUGSTATE("mode -> %s\r\n", coreModeNames[m]);
     return BUS_OK;

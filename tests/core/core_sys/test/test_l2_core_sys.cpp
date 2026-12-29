@@ -3,6 +3,8 @@
 #include "../../../../src/core_sys/eertos.cpp"
 #include "../../../../src/core_sys/common_module.cpp"
 #include "../../../../src/core_terminal/common_module.cpp"
+#include "../../../../src/core_terminal/ErriezSerialTerminal.cpp"
+#include "../../../../src/core_terminal/core_terminal.cpp"
 #include "../../../../src/core_sys/secure_store_codec.cpp"
 #include "../../../../src/core_sys/secure_store.cpp"
 
@@ -13,10 +15,17 @@
 #include "../../../../src/core_state/common_module.cpp"
 #include "../../../../src/core_task/core_task.cpp"
 #include "../../../../src/core_task/core_task_engine.cpp"
+#include "../../../../src/core_task/core_task_terminal.cpp"
 #include "../../../../src/common/Time.cpp"
 #include "../../../../src/core_sys/core_sys_time.cpp"
 
 #include <unity.h>
+
+// --- заглушки engine-функций core_terminal (в native-тест не входят) ---
+void TerminalHelpCmd() {}
+void TerminalEchoCmd() {}
+void TerminalDefaultCmd(const char*) {}
+void TerminalPrintText(const char*) {}
 
 // Глобальный объект ядра системы (обычно определён в core_sys.cpp, который в
 // host-тестах не компилируется).

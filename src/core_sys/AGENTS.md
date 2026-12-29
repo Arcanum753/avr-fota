@@ -221,11 +221,15 @@ core_sys.addTimeSource("ntp", 100, ntpGetTime, nullptr, ntpStatus);
   legacy `timeZone`/`daylight` из `/config_ntp.json` (однократная миграция), иначе дефолты в
   памяти (`timeZone=0`, `daylight=false`, `syncIntervalS=3600`).
 - `time.tz`/`time.dst` — rw: запись через шину применяется на ближайшем `timeTick`
-  (реконсиляция шины и `_timeTzDec`/`_timeDst`).
+  (реконсиляция шины и `_timeTzDec`/`_timeDst`). Дефолт в RAM при отсутствии файла —
+  `timeZone=0` (`_timeTzDec` в `core_sys.h`), при поставке с образом FS — `30` из
+  `web/config_time.json`.
 
 ## Веб-интерфейс
 
-`system.html` — секция «Time Sources» (отдельной страницы `time.html` больше нет).
+`index.html` — единая информационная страница (устройство, прошивка, Wi-Fi, NTP;
+`global_table_style`); `system.html` — настройки и секция «Time Sources» (отдельной
+страницы `time.html` больше нет).
 
 | Метод | URL | Назначение |
 |---|---|---|
@@ -285,6 +289,14 @@ core_sys.addTimeSource("ntp", 100, ntpGetTime, nullptr, ntpStatus);
 - `sys mode [<name|index>]` — отладочная команда: без аргумента показывает текущий
   режим ядра и список значений, с аргументом вызывает `core_state.requestMode()`
   (`init/normal/ota/fs_update/prog/test`).
-- Редактирование TZ/DST из терминала отсутствует (только веб).
+- `sys time` — время, источник, TZ/DST и интервал синхронизации; `sys tz [<tenths>]` —
+  показать/задать пояс (десятые доли часа, `-120..130`), `sys dst [on|off]` — показать/задать
+  летнее время (изменения применяются и откладывают `time.save`); `sys sync` — источники
+  (`prio`/`enabled`/интервал), `sys sync <source>` — форсированный опрос,
+  `sys sync interval <s>`, `sys sync prio <source> <p>`, `sys sync enable <source> on|off`;
+  `sys save` — сохранить `config_time.json` и `config_sys.json`.
+- `system.save` (resource-bus) — отложенное сохранение `config_sys.json` (только он; время
+  сохраняется через `time.save`); `html_system_Save()` сохраняет только реально изменившиеся
+  `name`/`serial`.
 - `components_info.h/.cpp` + weak-заглушка; сильная таблица генерируется в
   `modules_registry.cpp` (`python/module_registry_gen.py`).

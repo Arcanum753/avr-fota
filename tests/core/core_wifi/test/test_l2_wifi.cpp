@@ -32,6 +32,10 @@ bool CLASS_CORE_WIFI::load_configWifi(int) { return true; }
 void setUp(void) {
     WiFi.reset();
     mockEspRestartReset();
+    mockMillisSet(0);
+    core_state.busyRelease("prog");
+    core_state.busyRelease("ota");
+    core_state.busyRelease("wifi");
     core_ntp = CLASS_CORE_NTP();
     core_wifi.wifiStatus = FS_STAT_CONNECTING;
     core_wifi.WifiScan = WF_STAT_SCANING;
@@ -53,7 +57,11 @@ void setUp(void) {
     core_wifi._strWifi2[0] = core_wifi._strWifi3[0] = 0;
     core_state.setMode(CORE_MODE_NORMAL);
 }
-void tearDown(void) {}
+void tearDown(void) {
+    core_state.busyRelease("prog");
+    core_state.busyRelease("ota");
+    core_state.busyRelease("wifi");
+}
 
 // ============================================================
 // staTick: WIFI_SCAN_FAILED -> бэкофф / рестарт / отсрочка
@@ -262,6 +270,87 @@ static void test_enter_ap_wait_with_ap(void) {
     TEST_ASSERT_EQUAL(FS_STAT_APMODE, core_wifi.wifiStatus);
 }
 
+// ============================================================
+// busy: автоматический автомат откладывает сетевые операции
+// ============================================================
+static void test_auto_scan_deferred_while_foreign_busy(void) {
+    TEST_ASSERT_TRUE(core_state.busyAcquire("prog", 60000));
+    core_wifi.wifiStatus = FS_STAT_CONNECTING;
+    core_wifi.WifiScan = WF_STAT_SCANING;
+    core_wifi._scanActive = false;
+    core_wifi._stateSeconds = 0;
+    core_wifi._nextStaScanAt = 0;
+
+    core_wifi.staTick();
+    TEST_ASSERT_FALSE(core_wifi._scanActive);
+    TEST_ASSERT_EQUAL_UINT8(0, core_wifi._wifiInitFailCount);
+
+    core_wifi.secondTick();
+    TEST_ASSERT_FALSE(core_wifi._scanActive);
+    TEST_ASSERT_EQUAL_UINT8(0, core_wifi._wifiInitFailCount);
+    TEST_ASSERT_TRUE(core_state.isBusyOwner("prog"));
+
+    core_state.busyRelease("prog");
+    core_wifi.secondTick();
+    TEST_ASSERT_TRUE(core_wifi._scanActive);
+}
+
+static void test_ap_tick_deferred_while_foreign_busy(void) {
+    TEST_ASSERT_TRUE(core_state.busyAcquire("ota", 60000));
+    core_wifi.wifiStatus = FS_STAT_APMODE;
+    core_wifi._wifiAPLifeTime = 1;
+    core_wifi._apUptime = 59;
+    core_wifi._apClientActivity = false;
+
+    core_wifi.secondTick();
+    TEST_ASSERT_EQUAL(FS_STAT_APMODE, core_wifi.wifiStatus);
+
+    core_state.busyRelease("ota");
+    core_wifi.secondTick();
+    TEST_ASSERT_EQUAL(FS_STAT_CONNECTING, core_wifi.wifiStatus);
+}
+
+static void test_enter_ap_pending_deferred_while_busy(void) {
+    TEST_ASSERT_TRUE(core_state.busyAcquire("prog", 60000));
+    core_wifi.wifiStatus = FS_STAT_CONNECTING;
+    core_wifi._wifiAPLifeTime = 5;
+    core_wifi._enterApPending = true;
+
+    core_wifi.secondTick();
+    TEST_ASSERT_TRUE(core_wifi._enterApPending);
+    TEST_ASSERT_EQUAL(FS_STAT_CONNECTING, core_wifi.wifiStatus);
+
+    core_state.busyRelease("prog");
+    core_wifi.secondTick();
+    TEST_ASSERT_FALSE(core_wifi._enterApPending);
+    TEST_ASSERT_EQUAL(FS_STAT_APMODE, core_wifi.wifiStatus);
+}
+
+static void test_apply_wifi_pending_deferred_while_busy(void) {
+    TEST_ASSERT_TRUE(core_state.busyAcquire("prog", 60000));
+    core_wifi.wifiStatus = FS_STAT_CONNECTING;
+    core_wifi._applyWifiPending = true;
+
+    core_wifi.secondTick();
+    TEST_ASSERT_TRUE(core_wifi._applyWifiPending);
+    TEST_ASSERT_FALSE(core_state.isBusyOwner("wifi"));
+
+    core_state.busyRelease("prog");
+    core_wifi.secondTick();
+    TEST_ASSERT_FALSE(core_wifi._applyWifiPending);
+    TEST_ASSERT_FALSE(core_state.isBusy());
+}
+
+static void test_force_commands_blocked_by_busy(void) {
+    core_wifi._apClientCount = 0;
+    TEST_ASSERT_TRUE(core_state.busyAcquire("prog", 60000));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, core_wifi.forceAp());
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, core_wifi.forceApKick());
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, core_wifi.forceConnect());
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, core_wifi.forceScan(10));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, core_wifi.forceDisconnect());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_scan_failed_backoff);
@@ -282,5 +371,10 @@ int main(int, char**) {
     RUN_TEST(test_ap_tick_leaves_to_scan);
     RUN_TEST(test_enter_ap_wait_without_ap);
     RUN_TEST(test_enter_ap_wait_with_ap);
+    RUN_TEST(test_auto_scan_deferred_while_foreign_busy);
+    RUN_TEST(test_ap_tick_deferred_while_foreign_busy);
+    RUN_TEST(test_enter_ap_pending_deferred_while_busy);
+    RUN_TEST(test_apply_wifi_pending_deferred_while_busy);
+    RUN_TEST(test_force_commands_blocked_by_busy);
     return UNITY_END();
 }

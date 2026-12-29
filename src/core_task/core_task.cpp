@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "core_terminal/core_terminal.h"
 #include "core_task.h"
 #include "core_task_version.h"
 
@@ -25,6 +26,7 @@ void CLASS_CORE_TASK::begin(ModContext& ctx) {
         _slots[i].name[0] = 0;
     }
     _lastDropped = EertosDroppedCount();
+    terminalRegister();
 }
 
 // ============================================================

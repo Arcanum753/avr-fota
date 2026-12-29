@@ -408,6 +408,33 @@ static void test_system_mode_not_persisted(void) {
     TEST_ASSERT_EQUAL_INT(0, g_modeSaveCalls);
 }
 
+static void test_system_mode_resource_sync(void) {
+    TestState st;
+    st.register_resources();
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_INIT, st.getInt("system.mode", -1));
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.setMode(CORE_MODE_NORMAL));
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_NORMAL, st.getInt("system.mode", -1));
+    TEST_ASSERT_EQUAL_STRING("normal",
+        st.enumNameByIndex("system.mode", st.getInt("system.mode", -1)));
+}
+
+static void test_system_mode_apply_routes_request(void) {
+    TestState st;
+    st.register_resources();
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.applyValue("system.mode", BusValue::en(CORE_MODE_OTA)));
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_OTA, st.getMode());
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_OTA, st.getInt("system.mode", -1));
+
+    // Приоритетный арбитраж действует и при записи через шину.
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY,
+        st.applyValue("system.mode", BusValue::en(CORE_MODE_TEST)));
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_OTA, st.getMode());
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_OTA, st.getInt("system.mode", -1));
+
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.applyValue("system.mode", BusValue::en(CORE_MODE_NORMAL)));
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_NORMAL, st.getMode());
+}
+
 // ============================================================
 // Глобальный busy (аренда с продлением)
 // ============================================================
@@ -620,6 +647,8 @@ int main(int, char**) {
     RUN_TEST(test_apply_value_mode_saves_only_mode);
     RUN_TEST(test_module_mode_without_save_mode);
     RUN_TEST(test_system_mode_not_persisted);
+    RUN_TEST(test_system_mode_resource_sync);
+    RUN_TEST(test_system_mode_apply_routes_request);
 
     RUN_TEST(test_busy_acquire_release);
     RUN_TEST(test_busy_foreign_and_nested);

@@ -616,11 +616,13 @@ on("wifi.just_connected", function(ev) e7.speed(40) end)
 
 Ядровые команды:
 - `help [module]`, `echo` — встроенные команды `core_terminal`;
-- `?`, `sys`, `info`, `ver`, `stat`, `name`, `serial`, `auth`, `reset`, `id`, `mode` — `core_sys` (`sys help` — справка);
+- `?`, `sys`, `info`, `ver`, `stat`, `name`, `serial`, `auth`, `reset`, `id`, `mode`, `time`, `tz`, `dst`, `sync`, `save` — `core_sys` (`sys help` — справка);
   `sys mode [<name|index>]` — отладочная команда: показать/сменить режим ядра (`init/normal/ota/fs_update/prog/test`);
+  `sys time/tz/dst/sync/save` — время, часовой пояс/DST, источники синхронизации и явное сохранение `config_time.json`/`config_sys.json`;
 - `fs ls [-r] [path]` — `core_fs` (только чтение);
 - `ntp show|period|server|sync` — `core_ntp`;
 - `wifi show|slot|set|sys|apply|connect|clients` — `core_wifi`;
+- `task list` — `core_task` (активные именованные задачи EERTOS);
 - `led <times> <mask>` — `core_led`.
 
 `reset` и `auth off|reset` требуют подтверждения `y/n` (таймаут 30 с). Строки терминала: буфер 320 байт. `udp*`, `1` и команды отладки программатора удалены; команда `udp` регистрируется в `module_udp` (`begin()` → `TerminalRegisterModule`), подкоманды — `show/status/send/test/set/apply/save/stop`. Устройства регистрируют свои команды в `begin()`: `clock` (`device_clock-mech`, алиасы `c-*`), `ring` (`device_mech-ring`, алиасы `r-*`).
@@ -909,9 +911,6 @@ avr-fota/
   компоненту сразу реализовывать `<namespace>.save` (эталон —
   `device_electronica7_rgb::saveNow()`); масштабирование правила apply/save на эти
   компоненты — отдельная задача.
-- **`handleSave` — только изменённые поля:** `core_sys::html_system_Save()` и slot-формы
-  `/api/wifi/slot/N` всё ещё сохраняют конфиг целиком (в `core_wifi` `/wifi/sysconf` и
-  `core_ntp` уже сделано). Нужно писать только реально изменённые поля.
 - **UI `macros.html` не проверялся в браузере:** интерактив (перетаскивание `.splitter`,
   независимость чекбоксов `SEL`/`CUR_EDIT`, `indeterminate` чекбокса «выделить всё»,
   кнопки start/stop) собран, но вживую не тестировался.
@@ -926,7 +925,7 @@ avr-fota/
     живут вечно»; сейчас все вызовы статические, но хрупко);
   - `applyValue()` для ресурса `*.mode` с async write-функцией не вызывает `save_mode`
     (сейчас все `.mode` sync).
-- **Глобальный `busy` и автоматические Wi-Fi/NTP:** ручные сетевые операции и фоновые
-  `otaclient`/`progclient`/`udp broadcast` уже используют аренду `busy`; автоматическое
-  переподключение Wi-Fi и автоматический фоновый NTP пока не проверяют занятость.
+- **Глобальный `busy` и автоматический NTP:** ручные сетевые операции, фоновые
+  `otaclient`/`progclient`/`udp broadcast` и автоматический автомат Wi-Fi уже используют
+  аренду `busy`; автоматический фоновый NTP пока не проверяет занятость.
 - **Перед релизом:** прогнать host-тесты ядра `tests/scripts/run_core.sh` (L1+L2+L3).

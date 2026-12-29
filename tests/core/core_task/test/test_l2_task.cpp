@@ -1,10 +1,19 @@
 #include "override_prelude.h"
 
+#include "../../../../src/core_terminal/ErriezSerialTerminal.cpp"
+#include "../../../../src/core_terminal/core_terminal.cpp"
 #include "../../../../src/core_task/core_task.cpp"
 #include "../../../../src/core_task/core_task_engine.cpp"
+#include "../../../../src/core_task/core_task_terminal.cpp"
 #include "../../../../src/core_sys/eertos.cpp"
 
 #include <unity.h>
+
+// --- заглушки engine-функций core_terminal (в native-тест не входят) ---
+void TerminalHelpCmd() {}
+void TerminalEchoCmd() {}
+void TerminalDefaultCmd(const char*) {}
+void TerminalPrintText(const char*) {}
 
 void setUp(void) {
     InitRTOS();
@@ -101,6 +110,21 @@ static void test_loop_diag_no_crash(void) {
     TEST_ASSERT_EQUAL_INT(0, g_runs);
 }
 
+static void test_terminal_registered_and_list(void) {
+    TerminalInit();
+    ModContext ctx;
+    ctx.fs = nullptr;
+    core_task.begin(ctx);
+    TEST_ASSERT_TRUE(TerminalHasModule("core_task"));
+    core_task.every("tick", tickFn, 1000, false);
+    core_task.after("once", tickFn2, 250);
+    Serial.inject("task list\r");
+    TerminalLoop();
+    Serial.inject("task help\r");
+    TerminalLoop();
+    Serial.clearInput();
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_every_not_fire_now);
@@ -112,5 +136,6 @@ int main(int, char**) {
     RUN_TEST(test_slot_reuse_by_name);
     RUN_TEST(test_slot_overflow);
     RUN_TEST(test_loop_diag_no_crash);
+    RUN_TEST(test_terminal_registered_and_list);
     return UNITY_END();
 }

@@ -17,6 +17,7 @@
 #include "core_sys/secure_store.h"
 #include "core_sys/common_module.h"
 #include "core_state/core_state.h"
+#include "core_task/core_task.h"
 
 CLASS_CORE_SYS core_sys;
 
@@ -68,6 +69,9 @@ void CLASS_CORE_SYS::register_resources() {
 
 	// --- Подсистема виртуального времени (namespace time) ---
 	registerTimeResources();
+
+	// Отложенное сохранение config_sys.json (namespace снова system).
+	core_state.regFunc("save", "->", "persist config_sys.json", cmdSystemSave, this);
 }
 
 // ============================================================
@@ -177,14 +181,25 @@ void CLASS_CORE_SYS::html_system_Load(AsyncWebServerRequest *request) { // answe
 void CLASS_CORE_SYS::html_system_Save(AsyncWebServerRequest *request) {
 	DEBUGSYS(__FUNCTION__);	DEBUGSYS("\r\n");
 	if (request->args() > 0) { // Save Settings
+		bool changed = false;
 		for (uint8_t i = 0; i < request->args(); i++) {
 			DEBUGSYS("Arg %d: %s %s\r\n", i, request->argName(i).c_str() ,request->arg(i).c_str() );
-			if (request->argName(i) == "name") 		{ _sysConfig.deviceName 	= urldecode(request->arg(i));	continue; }
-			if (request->argName(i) == "serial") 	{ _sysConfig.deviceSerial 	= urldecode(request->arg(i));	continue; }
+			if (request->argName(i) == "name") {
+				String value = urldecode(request->arg(i));
+				if (value != _sysConfig.deviceName) { _sysConfig.deviceName = value; changed = true; }
+				continue;
+			}
+			if (request->argName(i) == "serial") {
+				String value = urldecode(request->arg(i));
+				if (value != _sysConfig.deviceSerial) { _sysConfig.deviceSerial = value; changed = true; }
+				continue;
+			}
 		}
 		request->send_P(200, "text/html", Page_GeneralSys);
-		save_configSys();
-		saveSysIdentStore();
+		if (changed) {
+			save_configSys();
+			saveSysIdentStore();
+		}
 	}
 	else {	ESPHTTPServer.handleFileRead(request->url(), request);	}
 }
@@ -631,6 +646,23 @@ bool CLASS_CORE_SYS::save_configSys() {
 	doc["deviceName"] = _sysConfig.deviceName;
 	doc["deviceSerial"] = _sysConfig.deviceSerial;
 	return core_json.jsonFileSaveDoc(CONFIG_FILE_SYS, doc);
+}
+
+// Отложенное сохранение конфига системы через шину (system.save).
+int CLASS_CORE_SYS::cmdSystemSave(void* user, int argc, const BusValue* argv, BusValue& result) {
+	(void)argc; (void)argv; (void)result;
+	CLASS_CORE_SYS* self = (CLASS_CORE_SYS*)user;
+	if (self == nullptr) { return BUS_ERR_INTERNAL; }
+	if (self->_sysPendingSave) { return BUS_OK; }
+	self->_sysPendingSave = true;
+	core_task.after("system.save", cbSystemSaveTask, 500);
+	return BUS_OK;
+}
+
+void CLASS_CORE_SYS::cbSystemSaveTask() {
+	if (!core_sys._sysPendingSave) { return; }
+	core_sys._sysPendingSave = false;
+	core_sys.save_configSys();
 }
 
 // ============================================================

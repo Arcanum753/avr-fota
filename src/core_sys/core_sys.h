@@ -124,6 +124,8 @@ private:
     static int cmdTimeSave    (void* user, int argc, const BusValue* argv, BusValue& result);
     static void cbTimeTick();
     static void cbTimeSaveTask();
+    static int cmdSystemSave  (void* user, int argc, const BusValue* argv, BusValue& result);
+    static void cbSystemSaveTask();
 
     // Конфиг системы и identity
     bool load_config_Sys();
@@ -188,6 +190,7 @@ protected:
     uint32_t      _timeLastRtcSync   = 0;     // millis()/1000 последней реверс-синхронизации
     bool          _timePendingSave   = false;
     bool          _timeTickArmed     = false;
+    bool          _sysPendingSave    = false;
 };
 
 extern CLASS_CORE_SYS core_sys;

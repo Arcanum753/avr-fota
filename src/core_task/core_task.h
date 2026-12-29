@@ -25,6 +25,7 @@ class CLASS_CORE_TASK {
 public:
     void begin(ModContext& ctx);
     void loop();
+    void terminalRegister();
 
     bool every(const char* name, TPTR fn, uint32_t period_ms, bool fire_now = false);
     void after(const char* name, TPTR fn, uint32_t delay_ms);
@@ -35,6 +36,8 @@ public:
     void runIdx(uint8_t idx);
 
 private:
+    static void s_cmdTask();
+
     struct Slot {
         char     name[CORE_TASK_NAME_LEN] = { 0 };
         TPTR     fn       = nullptr;

@@ -519,13 +519,20 @@ void CLASS_CORE_WIFI::handle_slot_post(AsyncWebServerRequest *request, int slot)
         IPAddress ip, netmask, gateway, dns;
         
         this->load_configWifi(slot);
-        ssid = this->_wifiConfig.ssid;
-        password = this->_wifiConfig.password;
-        dhcp = this->_wifiConfig.dhcp;
-        ip = this->_wifiConfig.ip;
-        netmask = this->_wifiConfig.netmask;
-        gateway = this->_wifiConfig.gateway;
-        dns = this->_wifiConfig.dns;
+        const String curSsid = this->_wifiConfig.ssid;
+        const String curPassword = this->_wifiConfig.password;
+        const bool curDhcp = this->_wifiConfig.dhcp;
+        const IPAddress curIp = this->_wifiConfig.ip;
+        const IPAddress curNetmask = this->_wifiConfig.netmask;
+        const IPAddress curGateway = this->_wifiConfig.gateway;
+        const IPAddress curDns = this->_wifiConfig.dns;
+        ssid = curSsid;
+        password = curPassword;
+        dhcp = curDhcp;
+        ip = curIp;
+        netmask = curNetmask;
+        gateway = curGateway;
+        dns = curDns;
         
         int parsed = core_json.jsonParseSlotConfig(body, ssid, password, dhcp,
                                                         ip, netmask, gateway, dns);
@@ -539,6 +546,21 @@ void CLASS_CORE_WIFI::handle_slot_post(AsyncWebServerRequest *request, int slot)
             request->send(400, "application/json", "{\"success\":false,\"error\":\"JSON parse error\"}");
             return;
         }
+
+        // Сохраняем/применяем только реально изменившиеся поля.
+        const bool chSsid = (ssid != curSsid);
+        const bool chPassword = (password != curPassword);
+        const bool chDhcp = (dhcp != curDhcp);
+        const bool chIp = (ip != curIp);
+        const bool chNetmask = (netmask != curNetmask);
+        const bool chGateway = (gateway != curGateway);
+        const bool chDns = (dns != curDns);
+
+        if (!chSsid && !chPassword && !chDhcp && !chIp && !chNetmask && !chGateway && !chDns) {
+            request->send(200, "application/json", "{\"success\":true,\"changed\":false}");
+            DEBUG_CORE_WIFI("Slot %d unchanged.\n", slot);
+            return;
+        }
         
         this->_wifiConfig.ssid = ssid;
         this->_wifiConfig.password = password;
@@ -548,10 +570,11 @@ void CLASS_CORE_WIFI::handle_slot_post(AsyncWebServerRequest *request, int slot)
         this->_wifiConfig.gateway = gateway;
         this->_wifiConfig.dns = dns;
         
-        bool saveResult = this->save_configWifi(slot);
+        bool saveResult = this->save_configWifiSlot(slot, chSsid, chPassword, chDhcp,
+                                                    chIp, chNetmask, chGateway, chDns);
         
         if (saveResult) {
-            request->send(200, "application/json", "{\"success\":true}");
+            request->send(200, "application/json", "{\"success\":true,\"changed\":true}");
             DEBUG_CORE_WIFI("Saved slot %d ok.\n", slot);
             this->_applyWifiPending = true;   // применить конфиг в следующем тике loop
         } else {
@@ -691,11 +714,7 @@ bool CLASS_CORE_WIFI::load_configWifi(int _in) {
 	return true;
 }
 
-bool CLASS_CORE_WIFI::save_configWifi(int _in) {
-	//flag_config = false;
-	DEBUG_CORE_WIFI("Save config\r\n");
-	char filename[40];
-	snprintf(filename, sizeof(filename), "/%s%d.json", WIFI_CONFIG_FILE_NAME, _in);
+void CLASS_CORE_WIFI::syncSlotAuthState(int _in) {
 	// Синхронизируем in-memory SSID слота: scanWifi() сравнивает по _strWifiN,
 	// иначе новый SSID подхватится только после перезагрузки.
 	if (_in == 0)  {
@@ -712,8 +731,67 @@ bool CLASS_CORE_WIFI::save_configWifi(int _in) {
 	if (_in == 1)  { snprintf(_strWifi1, sizeof(_strWifi1), "%s", _wifiConfig.ssid.c_str()); _wifiFailCount[1] = 0; }
 	if (_in == 2)  { snprintf(_strWifi2, sizeof(_strWifi2), "%s", _wifiConfig.ssid.c_str()); _wifiFailCount[2] = 0; }
 	if (_in == 3)  { snprintf(_strWifi3, sizeof(_strWifi3), "%s", _wifiConfig.ssid.c_str()); _wifiFailCount[3] = 0; }
+}
+
+bool CLASS_CORE_WIFI::save_configWifi(int _in) {
+	//flag_config = false;
+	DEBUG_CORE_WIFI("Save config\r\n");
+	char filename[40];
+	snprintf(filename, sizeof(filename), "/%s%d.json", WIFI_CONFIG_FILE_NAME, _in);
+	// Синхронизацию кэша SSID/счётчика неудач/защищённого хранилища выполняем
+	// только при изменении SSID или пароля относительно сохранённого слота.
+	String oldSsid, oldPassword;
+	bool oldDhcp = false;
+	IPAddress oldIp, oldNetmask, oldGateway, oldDns;
+	bool hasOld = core_json.jsonFileLoadSlot(filename, oldSsid, oldPassword, oldDhcp,
+	                                         oldIp, oldNetmask, oldGateway, oldDns);
+	bool authChanged = !hasOld || oldSsid != _wifiConfig.ssid || oldPassword != _wifiConfig.password;
+	if (authChanged) { syncSlotAuthState(_in); }
 	return core_json.jsonFileSaveSlot(filename, _wifiConfig.ssid, _wifiConfig.password, _wifiConfig.dhcp,
 	                                      _wifiConfig.ip, _wifiConfig.netmask, _wifiConfig.gateway, _wifiConfig.dns);
+}
+
+bool CLASS_CORE_WIFI::save_configWifiSlot(int _in, bool chSsid, bool chPassword, bool chDhcp,
+                                          bool chIp, bool chNetmask, bool chGateway, bool chDns) {
+	char filename[40];
+	snprintf(filename, sizeof(filename), "/%s%d.json", WIFI_CONFIG_FILE_NAME, _in);
+
+	JsonDocument doc;
+	if (!core_json.jsonFileLoadDoc(filename, doc)) {
+		// Файла нет — создаём штатный полный слот с текущими значениями.
+		bool saved = core_json.jsonFileSaveSlot(filename, _wifiConfig.ssid, _wifiConfig.password, _wifiConfig.dhcp,
+		                                        _wifiConfig.ip, _wifiConfig.netmask, _wifiConfig.gateway, _wifiConfig.dns);
+		if (saved && (chSsid || chPassword)) { syncSlotAuthState(_in); }
+		return saved;
+	}
+
+	// Обновляем только изменившиеся ключи, прочие поля файла сохраняем как есть.
+	if (chSsid) { doc["ssid"] = _wifiConfig.ssid; }
+	if (chPassword) { doc["pass"] = _wifiConfig.password; }
+	if (chDhcp) { doc["dhcp"] = _wifiConfig.dhcp; }
+	if (chIp) {
+		JsonArray arr = doc["ip"].to<JsonArray>();
+		arr.add(_wifiConfig.ip[0]); arr.add(_wifiConfig.ip[1]);
+		arr.add(_wifiConfig.ip[2]); arr.add(_wifiConfig.ip[3]);
+	}
+	if (chNetmask) {
+		JsonArray arr = doc["netmask"].to<JsonArray>();
+		arr.add(_wifiConfig.netmask[0]); arr.add(_wifiConfig.netmask[1]);
+		arr.add(_wifiConfig.netmask[2]); arr.add(_wifiConfig.netmask[3]);
+	}
+	if (chGateway) {
+		JsonArray arr = doc["gateway"].to<JsonArray>();
+		arr.add(_wifiConfig.gateway[0]); arr.add(_wifiConfig.gateway[1]);
+		arr.add(_wifiConfig.gateway[2]); arr.add(_wifiConfig.gateway[3]);
+	}
+	if (chDns) {
+		JsonArray arr = doc["dns"].to<JsonArray>();
+		arr.add(_wifiConfig.dns[0]); arr.add(_wifiConfig.dns[1]);
+		arr.add(_wifiConfig.dns[2]); arr.add(_wifiConfig.dns[3]);
+	}
+	bool saved = core_json.jsonFileSaveDoc(filename, doc);
+	if (saved && (chSsid || chPassword)) { syncSlotAuthState(_in); }
+	return saved;
 }
 
 // Применение защищённой пары SSID/пароль слота 0 (ESP32).

@@ -45,6 +45,13 @@ static const char patWifiAP[]       PROGMEM = "*.*.*......";
 static const char patWifiConn[]     PROGMEM = "*.*..";
 static const char patWifiErr[]      PROGMEM = "*.*.*";
 
+// Занятость другим владельцем (OTA/программатор/загрузка и т.п.).
+// Собственная аренда wifi (например, ручной скан или применение конфига)
+// автоматику не блокирует.
+static bool wifiBusyForeign() {
+	return core_state.isBusy() && !core_state.isBusyOwner(WIFI_BUSY_OWNER);
+}
+
 // ============================================================
 // КОНКРЕТНАЯ ЛОГИКА МОДУЛЯ
 // ============================================================
@@ -95,6 +102,18 @@ void CLASS_CORE_WIFI::secondTick() {
 		}
 	}
 
+	// Пока удерживается busy (ручной скан wifi, чужая сетевая/длительная операция),
+	// автоматический автомат не запускает скан/подключение и не меняет AP/STA.
+	// Отложенные заявки (_applyWifiPending, _enterApPending, цель из шины)
+	// сохраняются и будут обработаны после освобождения busy.
+	if (core_state.isBusy()) {
+		if (wifiStatus == FS_STAT_APMODE) {
+			dnsServer.processNextRequest();
+			ledMacrosWifiAP();
+		}
+		return;
+	}
+
 	// В macro-режиме целью управляет автомат согласно _target (см. applyMacroTarget).
 	if (_busMode == WIFI_MODE_MACRO) {
 		applyMacroTarget();
@@ -128,6 +147,8 @@ void CLASS_CORE_WIFI::secondTick() {
 // AP «живёт» максимум _wifiAPLifeTime минут без активности:
 // клиент не подключился, либо висит без трафика. Затем — скан сети.
 void CLASS_CORE_WIFI::apTick() {
+	if (core_state.isBusy()) { return; }
+
 	// --- macro-режим: целевой AP или ожидание освобождения AP (G3) ---
 	if (_busMode == WIFI_MODE_MACRO) {
 		// Ожидание перехода в STA (5j): клиенты ещё подключены, ждём освобождения.
@@ -199,6 +220,7 @@ void CLASS_CORE_WIFI::apTick() {
 }
 
 void CLASS_CORE_WIFI::leaveApToScan() {
+	if (wifiBusyForeign()) { return; }
 	DEBUG_CORE_WIFI("AP -> STA scan\r\n");
 	dnsServer.stop();
 	_suppressDisc = 3;   // события от переключения режимов игнорируем
@@ -227,6 +249,7 @@ void CLASS_CORE_WIFI::leaveApToScan() {
 // Вход в «AP в ожидании клиента». При _wifiAPLifeTime == 0 AP не включается —
 // остаёмся в STA и периодически пересканируем сеть.
 void CLASS_CORE_WIFI::enterApWait() {
+	if (core_state.isBusy()) { return; }
 	if (wifiStatus == FS_STAT_APMODE) {
 		_apUptime = 0;
 		return;
@@ -303,6 +326,8 @@ void CLASS_CORE_WIFI::onScanFailed() {
 
 // STA: скан сети из конфигов / попытка подключения
 void CLASS_CORE_WIFI::staTick() {
+	if (core_state.isBusy()) { return; }
+
 	// Идёт попытка подключения (WiFi.begin вызван) — контролируем бюджет
 	if (WifiScan == WF_SCAN_NO_NEED) {
 		uint32_t budget = (scanTime > 0) ? (uint32_t)scanTime : WIFI_CONNECT_BUDGET_SEC;
@@ -462,6 +487,7 @@ void CLASS_CORE_WIFI::startDNSCaptive() {
 }
 
 void CLASS_CORE_WIFI::configureWifiAP() {
+	if (wifiBusyForeign()) { return; }
 	DEBUG_CORE_WIFI(__PRETTY_FUNCTION__);	DEBUG_CORE_WIFI("\r\n");
 	core_ntp.ntpOnDisconected();
 #if defined(MODULE_UDP)
@@ -590,6 +616,7 @@ String CLASS_CORE_WIFI::apClientsText() {
 }
 
 void CLASS_CORE_WIFI::configureWifi() { // вход в STA-режим: скан сети / подключение
+	if (wifiBusyForeign()) { return; }
 	if (wifiStatus == FS_STAT_APMODE) {return;}
 	DEBUG_CORE_WIFI(__PRETTY_FUNCTION__);	DEBUG_CORE_WIFI("\r\n");
 	//disconnect required here
@@ -865,6 +892,7 @@ void CLASS_CORE_WIFI::setWifiMode(uint8_t m) {
 void CLASS_CORE_WIFI::setTarget(uint8_t t) {
 	if (_busMode != WIFI_MODE_MACRO) return;   // target вне macro игнорируется
 	if (t > WIFI_TARGET_STA) return;
+	if (core_state.isBusy()) return;           // откладываем до освобождения busy
 	if (t == _target) return;                  // self-assign no-op — серию не трогаем
 	_target = t;
 	core_state.signal("wifi.target", BusValue::en((int32_t)_target));
@@ -909,6 +937,7 @@ void CLASS_CORE_WIFI::setScanRetries(uint8_t n) {
 }
 
 void CLASS_CORE_WIFI::applyMacroTarget() {
+	if (core_state.isBusy()) { return; }
 	// Синхронизируем цель из шины (макросы пишут set("wifi.target", ...)).
 	int32_t busTarget = core_state.getInt("wifi.target", (int32_t)_target);
 	if (busTarget >= WIFI_TARGET_AUTO && busTarget <= WIFI_TARGET_STA && busTarget != (int32_t)_target) {
@@ -993,6 +1022,7 @@ void CLASS_CORE_WIFI::applyMacroTarget() {
 }
 
 void CLASS_CORE_WIFI::applyStaSwitch() {
+	if (wifiBusyForeign()) { return; }
 	// Реальный переход в STA: покидаем AP (если были) и запускаем скан.
 	leaveApToScan();
 	_seriesHadIp = false;
@@ -1038,6 +1068,7 @@ void CLASS_CORE_WIFI::onApStationDisconnected() {
 }
 
 int CLASS_CORE_WIFI::forceAp() {
+	if (core_state.isBusy()) return BUS_ERR_BUSY;
 	if (_apClientCount > 0) return BUS_ERR_BUSY;   // безопасно: клиент подключён — no-op
 	_target = WIFI_TARGET_AP;
 	core_state.signal("wifi.target", BusValue::en((int32_t)_target));
@@ -1047,6 +1078,7 @@ int CLASS_CORE_WIFI::forceAp() {
 }
 
 int CLASS_CORE_WIFI::forceApKick() {
+	if (core_state.isBusy()) return BUS_ERR_BUSY;
 	kickApClients();
 	_apClientCount = 0;
 	core_state.signal("wifi.ap_clients", BusValue::i32(0));
@@ -1147,6 +1179,7 @@ int CLASS_CORE_WIFI::forceScan(int n) {
 }
 
 int CLASS_CORE_WIFI::forceDisconnect() {
+	if (core_state.isBusy()) return BUS_ERR_BUSY;
 	_suppressDisc = 3;
 	_ignoreDisconnect = true;
 	WiFi.disconnect();

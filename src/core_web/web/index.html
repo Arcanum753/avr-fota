@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html>	<head>
+<html>
+<head>
 	<title>Main device page.</title>
 	<meta http-equiv="Content-type" content="text/html; charset=utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,38 +9,61 @@
 
 <body>
 	<markup>./page_head.html</markup>
-	<div class="c">
-		<h2 class="title" style="background: #7D8EE2">  <span id="devicename">  </span> main page.  </h2>	
+	<h2 class="title">Device information</h2>
+
+	<div class="content">
+		<table class="global_table_style">
+			<thead><tr><th colspan="2">Device</th></tr></thead>
+			<tbody>
+				<tr><td class="label">Device name</td><td><span id="devicename"></span></td></tr>
+				<tr><td class="label">Device serial number</td><td><span id="deviceserial"></span></td></tr>
+				<tr><td class="label">Chip ID</td><td><span id="x_chipid"></span></td></tr>
+				<tr><td class="label">MAC</td><td><span id="x_mac"></span></td></tr>
+				<tr><td class="label">CPU frequency</td><td><span id="x_mhz"></span> MHz</td></tr>
+				<tr><td class="label">SDK version</td><td><span id="x_sdk"></span></td></tr>
+				<tr><td class="label">Reset reason</td><td><span id="x_reason"></span></td></tr>
+				<tr><td class="label">Uptime</td><td><span id="x_uptime"></span></td></tr>
+				<tr><td class="label">Last boot</td><td><span id="x_last_boot"></span></td></tr>
+			</tbody>
+		</table>
 	</div>
-	<div class="content" style="text-align: center;">
-	  <table class="global_table_style">
-	  		<tr><th colspan="2">Device Information</th></tr>
-	  		<tr>	<td class="label">Device name</td>	<td> <span id="devicename">  </span> </td></tr>
-			<tr>	<td class="label">Device ESP firmware version</td>	          <td><span id="versionapp"> </span></td></tr>
-			<tr>	<td class="label">Device serial number</td>	<td> <span id="deviceserial">  </span> </td></tr>
-			<tr>	<td colspan="2"><span><hr></span></td></tr>		
-			<tr>	<td class="label"><strong>WiFi Connection state:</strong></td>	<td><div  id="connectionstate">N/A</div></td></tr>
-			<tr>	<td class="label">SSID:</td>										<td><span id="x_ssid">	</span> </td></tr>
-			<tr>	<td class="label">IP:</td>										<td><span id="x_ip">	</span></td></tr>
-			<tr>	<td class="label">Netmask:</td>									<td><span id="x_netmask"></span></td></tr>
-			<tr>	<td class="label">Gateway:</td>									<td><span id="x_gateway"></span></td>	</tr>
-			<tr>	<td class="label">DNS:</td>										<td><span id="x_dns">	</span></td></tr>
-			<tr>	<td colspan="2"><span><hr></span></td></tr>		
-			<tr>	<td class="label"><strong>NTP Information:</strong></td></tr>
-			<tr>	<td class="label">NTP Date:</td>									<td><span id="x_ntp_date"></span></td></tr>
-			<tr>	<td class="label">NTP Time:</td>									<td><span id="x_ntp_time"></span></td></tr>
-			<tr>	<td class="label">Last sync:</td>									<td><span id="x_ntp_sync"></span></td></tr>
-			<tr>	<td class="label">NTP Server:</td>								<td><span id="x_ntp_adr"></span></td></tr>
-			<tr>	<td colspan="2"><span><hr></span></td></tr>		
-			<tr>	<td class="label">Uptime:</td>									<td><span id="x_uptime"></span></td></tr>
-			<tr>	<td class="label">Last boot:</td>									<td><span id="x_last_boot"></span></td></tr>
-			<tr>	<td class="label">Reset reason:</td>								<td><span id="x_reason"></span></td></tr>
-			<tr>	<td colspan="2"><span><hr></span>	</td></tr>		
-			<tr>	<td class="label"><strong>Chip info:</strong></td></tr>
-			<tr>	<td class="label">ChipID:</td><td><span id="x_chipid"></span></td></tr>
-			<tr>	<td class="label">Mac:</td><td><span id="x_mac"></span></td></tr>
-			<tr>	<td class="label">CPU Freq:</td><td><span id="x_mhz"></span> MHz</td></tr>
-			<tr>	<td class="label">Sdk version:</td><td><span id="x_sdk"></span></td></tr>
+
+	<div class="content">
+		<table class="global_table_style">
+			<thead><tr><th colspan="2">Firmware</th></tr></thead>
+			<tbody>
+				<tr><td class="label">ESP firmware version</td><td><span id="versionapp"></span></td></tr>
+				<tr><td class="label">Filesystem version</td><td><span id="versionfs"></span></td></tr>
+				<tr><td class="label">Git branch</td><td><span id="gitbranch"></span></td></tr>
+				<tr><td class="label">Git commit</td><td><span id="gitcommit"></span></td></tr>
+				<tr><td class="label">Build environment</td><td><span id="buildenv"></span></td></tr>
+			</tbody>
+		</table>
+	</div>
+
+	<div class="content">
+		<table class="global_table_style">
+			<thead><tr><th colspan="2">Wi-Fi</th></tr></thead>
+			<tbody>
+				<tr><td class="label">Connection state</td><td><span id="connectionstate"></span></td></tr>
+				<tr><td class="label">SSID</td><td><span id="x_ssid"></span></td></tr>
+				<tr><td class="label">IP</td><td><span id="x_ip"></span></td></tr>
+				<tr><td class="label">Netmask</td><td><span id="x_netmask"></span></td></tr>
+				<tr><td class="label">Gateway</td><td><span id="x_gateway"></span></td></tr>
+				<tr><td class="label">DNS</td><td><span id="x_dns"></span></td></tr>
+			</tbody>
+		</table>
+	</div>
+
+	<div class="content">
+		<table class="global_table_style">
+			<thead><tr><th colspan="2">NTP</th></tr></thead>
+			<tbody>
+				<tr><td class="label">NTP date</td><td><span id="x_ntp_date"></span></td></tr>
+				<tr><td class="label">NTP time</td><td><span id="x_ntp_time"></span></td></tr>
+				<tr><td class="label">Last sync</td><td><span id="x_ntp_sync"></span></td></tr>
+				<tr><td class="label">NTP server</td><td><span id="x_ntp_adr"></span></td></tr>
+			</tbody>
 		</table>
 	</div>
 
@@ -55,8 +79,7 @@
 					.then(() => ApplyCVT("/wifi/info"));
 			}, 250);
 		};
-		</script>
-
+	</script>
 </body>
 
 </html>

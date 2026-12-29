@@ -212,6 +212,7 @@
 - FR-CORE-SYS-8: Публиковать ресурсы `system.safe` (BOOL), `system.idle` (BOOL), `system.hostname` (STR) — только чтение.
 - FR-CORE-SYS-9: Владеть **подсистемой виртуального времени**: реестр источников (до 6, `strTimeSource`), выбор активного по `prio`/валидности (backward-jump), ресурсы `time.*`, TZ/DST в `/config_time.json`, обратная синхронизация подчинённых RTC, аварийный timestamp (FR-SYS-TIME-1..12).
 - FR-CORE-SYS-10: Предоставлять потребителям `core_sys.timeNow()` / `timeValid()` / `timeSourceName()` / `timeZoneHours()` / `timeZoneMinutes()` / `daylight()` и **Time Source Provider API** (`addTimeSource`). Полный контракт — `src/core_sys/AGENTS.md`.
+- FR-CORE-SYS-11: Терминал `sys time|tz|dst|sync|save` (просмотр/смена TZ и DST, источники/приоритеты/интервал, явное сохранение); bus-функция `system.save` сохраняет только `config_sys.json`, `html_system_Save()` — только изменившиеся поля. Главная страница `index.html` — единая информационная (Device/Firmware/Wi-Fi/NTP, `global_table_style`).
 
 **Веб-маршруты:** `POST /system/restart`; `/system/wwwauth`; `/system/infovalues`; `/system/version`; `/system.html`; `/system/savewwwauth`; `GET /system/devconf`; `GET /time/info`; `GET /time/sources`; `POST /time/save`; `POST /time/set`; `POST /time/sync`; `GET /time/ver`; публичные без авторизации: `GET /recover`, `GET /recover/status`, `POST /recover/reset`.
 **Веб-файлы:** `system.html`, `recover.html`, `404.html`, `config_sys.json`, `secret.json`.
@@ -240,7 +241,8 @@
 - FR-CORE-WIFI-10: Режимы `wifi.mode` (ENUM `auto`/`macro`): в `auto` работает штатный автомат без изменений; в `macro` автомат подчиняется цели `wifi.target` (ENUM `auto`/`ap`/`sta`). Гейт `wifiBusAllowed()`: все функции записи (кроме `wifi.mode` и `wifi.save`) при `mode != macro` возвращают `BUS_ERR_DENIED`; записи `set()` в runtime-состояния в `auto` принимаются, но игнорируются автоматом.
 - FR-CORE-WIFI-11: Force-команды `wifi.force_ap`, `wifi.force_ap_kick`, `wifi.force_connect`, `wifi.force_connect_kick`, `wifi.force_scan(n)`, `wifi.force_disconnect` — разовые действия, минуя приоритеты. При активном клиенте AP `force_ap`/`force_connect` — `BUS_ERR_BUSY`; SSID не найден — `BUS_ERR_NOT_FOUND`, слот не заполнен — `BUS_ERR_NOT_READY`. `setTarget(STA)` при клиентах AP откладывается до освобождения (события `sta_pending`/`sta_applied`).
 - FR-CORE-WIFI-12: Скан-серия для `target=sta`: порог пустых сканов — `scan_retries` (или лимит `force_scan`); если в серии был `GotIP` — держать STA (рескан с паузой `WIFI_RESCAN_PAUSE_SEC`), иначе после порога — фолбэк в AP. Счётчик клиентов AP (`_apClientCount`) — через `ARDUINO_EVENT_WIFI_AP_STA*` (ESP32) / `onSoftAPModeStation*` (ESP8266).
-- FR-CORE-WIFI-13: Ручные сетевые операции (`/wifi/scan`, `/wifi/sysconf`, `/api/wifi/slot/N`, `send_network_configuration_html`, `forceConnect`, `forceScan`, терминальные `wifi apply/connect`) проверяют `busy` и при занятости отказывают `409 Busy: <owner>`/`BUS_ERR_BUSY`/строкой. Скан держит аренду `wifi` (30 с, продление в `loop()`), отложенное применение `_applyWifiPending` не теряется и выполняется после освобождения. Автоматическое переподключение Wi-Fi `busy` пока не проверяет.
+- FR-CORE-WIFI-13: Ручные сетевые операции (`/wifi/scan`, `/wifi/sysconf`, `/api/wifi/slot/N`, `send_network_configuration_html`, `forceConnect`, `forceScan`, `forceAp`, `forceApKick`, `forceDisconnect`, терминальные `wifi apply/connect`) проверяют `busy` и при занятости отказывают `409 Busy: <owner>`/`BUS_ERR_BUSY`/строкой. Скан держит аренду `wifi` (30 с, продление в `loop()`). Автоматический автомат Wi-Fi при активном `busy` откладывает скан/подключение/смену AP/STA, сохраняя `_applyWifiPending`, `_enterApPending` и цель из шины; после освобождения заявки выполняются.
+- FR-CORE-WIFI-14: `POST /api/wifi/slot/N` сохраняет и применяет только реально изменившиеся поля (в JSON-файле обновляются только изменённые ключи); при отсутствии изменений возвращает `{"success":true,"changed":false}` без записи и переподключения. Кэш SSID, счётчик неудач и защищённое хранилище ESP32 синхронизируются только при смене SSID/пароля.
 
 **Ресурсы шины (namespace `wifi`):**
 - состояния: `wifi.mode` (ENUM `auto/macro`, rw, dual-функция), `wifi.target` (ENUM `auto/ap/sta`, rw, runtime), `wifi.slot` (STR, rw, runtime), `wifi.ap_hold_min` (I32, rw, runtime, 0 = бесконечно), `wifi.scan_retries` (I32, rw, 5..50, персист), `wifi.connected`/`rssi`/`ip`/`slot_name`/`ap_mode`/`ap_clients`/`ap_busy` (ro);
@@ -367,7 +369,7 @@
 - FR-CORE-STATE-3: Чтение: `getBool/getInt/getF32/getStr/getTime/has/info/mode`; запись: `setBool/setInt/setF32/setStr/setTime`.
 - FR-CORE-STATE-4: События: `on`/`off`/`emit`/`signal`, очередь `EV_QUEUE=16`.
 - FR-CORE-STATE-5: Вызовы: sync `call`; async `call_async`/`cancel_async`/`asyncComplete`/`setAsyncOwner`/`asyncCancelFor`; таймаут async по умолчанию 10 с; до 3 параллельных вызовов на владельца; `call()` для async и `call_async()` для sync дают `ERR_BAD_TYPE`.
-- FR-CORE-STATE-6: Режимы ядра `system.mode` (ENUM `init/normal/ota/fs_update/prog/test`), событие `system.mode_changed`, API `getMode/setMode/requestMode`.
+- FR-CORE-STATE-6: Режимы ядра `system.mode` (ENUM `init/normal/ota/fs_update/prog/test`), событие `system.mode_changed`, API `getMode/setMode/requestMode`. `setMode()` синхронизирует ENUM-ресурс `system.mode`; запись `system.mode` через шину/`applyValue` маршрутизируется в `requestMode()`.
 - FR-CORE-STATE-7: Коды возврата: `0` — успех, `>0` — коды модуля, `<0` — ошибки ядра (`NOT_REGISTERED -1` … `DENIED -13`).
 - FR-CORE-STATE-8: Права: запись в чужой namespace логируется warning при `DEBUG_STATE`; привилегированные namespace защищены от внешней записи.
 - FR-CORE-STATE-9: Каталог ресурсов для UI (`catalogToJson`); данные страницы управления модулями (`modulesInfo`, `moduleMode`).
@@ -395,6 +397,7 @@
 - FR-CORE-TASK-2: `after(name, fn, delay_ms)` — отложенная задача.
 - FR-CORE-TASK-3: `cancel(name)`, `cancelAll()`.
 - FR-CORE-TASK-4: Диагностика переполнения слотов в `loop()`; лимиты `CORE_TASK_SLOTS=12`, `CORE_TASK_NAME_LEN=24`.
+- FR-CORE-TASK-5: Терминальная команда `task list` — активные слоты (индекс, тип `every`/`after`, период/задержка, имя) и счётчик dropped.
 
 **Веб-маршруты:** нет. **Конфиги:** нет.
 **Зависимости:** EERTOS (`core_sys/eertos.h`).
@@ -626,10 +629,12 @@
 | `help [module]` | список модулей/команд или справка модуля | всегда |
 | `sys` (алиасы `?`, `info`, `ver`, `stat`, `name`, `serial`, `auth`, `reset`, `id`) | состояние системы, серийник/имя, auth, перезагрузка (y/n) | всегда |
 | `sys mode [<name|index>]` | режим ядра: init/normal/ota/fs_update/prog/test | всегда |
+| `sys time/tz/dst/sync/save` | время, TZ/DST, источники синхронизации, сохранение | всегда |
 | `echo` | эхо-тест | всегда |
 | `fs ls [-r] [path]` | список файлов | всегда |
 | `ntp show/period/server/sync` | NTP | всегда |
 | `wifi show/slot/set/sys/apply/connect/clients` | Wi-Fi | всегда |
+| `task list` | активные задачи EERTOS | всегда |
 | `led <times> <mask>` | тест светодиода | всегда |
 | `udp show/status/send/test/set/apply/save/stop` | UDP broadcast/телеметрия | только `module_udp` |
 | `ds3231 show/time/set/temp/alarm1/alarm2/alarms/sqw/sqr/autocor/save` (+ алиасы `ds-*`) | DS3231 | только `module_ds3231` |
@@ -784,7 +789,6 @@
 ### 8.3. Открытые требования (не реализовано; учесть при приёмке)
 
 - OPEN-1: bus-функция `<namespace>.save` реализована у `device_electronica7_rgb` (`e7.save`), `module_veml7700` (`veml7700.save`), `device_projection_clock` (`proj_clock.save`) и ядра `core_ota` (`ota.save`, no-op); у остальных ядер/модулей `save` отсутствует. Масштабировать правило apply/save на все компоненты с resource-bus.
-- OPEN-2: `handleSave` сохраняет конфиг целиком; нужно сохранять только реально изменённые поля (в `core_wifi` sysconf и `core_ntp` уже сделано).
 - OPEN-3: **закрыт** — guard от цикла `esp_wifi_init` (`WIFI_SCAN_FAILED` → бэкофф → рестарт) проверен на плате 2026-11-17: бэкофф 20 с, рестарт на 5-й неудаче, отсрочка в длительных режимах ограничена 60 с. Подробности — `AGENTS.md`, «Сессия 2026-11-17: аудит ядра».
 - OPEN-8: `targets/targets_user.ini` закомментирован в `extra_configs` и опционален (может отсутствовать — PlatformIO это допускает); `src/module_rgb/esp32_macrotest.ini` упомянут в `extra_configs`, но файла нет — открыто.
 - OPEN-11: **закрыт** (2026-11-27) — env `TestCore32`/`TestCore8266` перенесены в `targets/targets_core.ini`, который подключён в `extra_configs` всегда; L3 (`tests/compile_matrix/run_matrix.py`, AC-22) и соответствующие job'ы CI работают в чистом клоне ядра.

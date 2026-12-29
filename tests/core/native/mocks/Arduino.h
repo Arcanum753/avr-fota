@@ -24,6 +24,15 @@
 #ifndef PGM_P
 #define PGM_P const char*
 #endif
+#ifndef PSTR
+#define PSTR(s) (s)
+#endif
+#ifndef printf_P
+#define printf_P printf
+#endif
+#ifndef snprintf_P
+#define snprintf_P snprintf
+#endif
 
 #define F(x) (x)
 

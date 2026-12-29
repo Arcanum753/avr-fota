@@ -144,6 +144,9 @@ private:
     void send_slot_json(AsyncWebServerRequest *request, int slot);
     void save_slot_json(AsyncWebServerRequest *request, int slot);
     void handle_slot_post(AsyncWebServerRequest *request, int slot);
+    bool save_configWifiSlot(int _in, bool chSsid, bool chPassword, bool chDhcp,
+                             bool chIp, bool chNetmask, bool chGateway, bool chDns);
+    void syncSlotAuthState(int _in);
     void handle_slot_upload(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total);
     void send_wifi_sysconf_json(AsyncWebServerRequest *request);
     void handle_wifi_sysconf_post(AsyncWebServerRequest *request);

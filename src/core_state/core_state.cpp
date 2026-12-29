@@ -34,6 +34,14 @@ void CLASS_CORE_STATE::begin(ModContext& ctx) {
 // ============================================================
 // register_resources()
 // ============================================================
+// Запись system.mode через шину идёт через requestMode(), а не прямой writeRes():
+// изменение режима ядра сопровождается арбитражем и синхронизацией _mode.
+static int s_cbSystemMode(void* user, int argc, const BusValue* argv, BusValue& result) {
+    (void)result;
+    if (user == nullptr || argv == nullptr || argc < 1) { return BUS_ERR_BAD_ARGC; }
+    return static_cast<CLASS_CORE_STATE*>(user)->requestMode(argv[0].i);
+}
+
 // Ресурсы шины (namespace system): состояние mode (ENUM init/normal/ota/fs_update/prog/test),
 // событие mode_changed. Каталог /macros/resources.json собирается при сборке ФС
 // (python/gen_resources_catalog.py) из этих вызовов — вручную его не правим.
@@ -44,6 +52,7 @@ void CLASS_CORE_STATE::register_resources() {
     setPrivileged(true);
 
     regEnum("mode", CORE_MODE_COUNT, coreModeNames, "system mode");
+    regFunc("mode", "i->", "request system mode change", s_cbSystemMode, this);
     regEvent("mode_changed", "system mode changed");
 
     regState("busy", BusValue::BOOL, "global busy flag", false);
