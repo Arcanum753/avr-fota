@@ -625,7 +625,7 @@ on("wifi.just_connected", function(ev) e7.speed(40) end)
 - `task list` — `core_task` (активные именованные задачи EERTOS);
 - `led <times> <mask>` — `core_led`.
 
-`reset` и `auth off|reset` требуют подтверждения `y/n` (таймаут 30 с). Строки терминала: буфер 320 байт. `udp*`, `1` и команды отладки программатора удалены; команда `udp` регистрируется в `module_udp` (`begin()` → `TerminalRegisterModule`), подкоманды — `show/status/send/test/set/apply/save/stop`. Устройства регистрируют свои команды в `begin()`: `clock` (`device_clock-mech`, алиасы `c-*`), `ring` (`device_mech-ring`, алиасы `r-*`).
+`reset` и `auth off|reset` требуют подтверждения `y/n` (таймаут 30 с). Строки терминала: буфер 320 байт. `udp*`, `1` и старые команды отладки программатора (`flash`/`flash2`/`stm32`/`swdf`/`avr`) удалены; команда `udp` регистрируется в `module_udp` (`begin()` → `TerminalRegisterModule`), подкоманды — `show/status/send/test/set/apply/save/stop`. Программатор (`module_program`) регистрирует read-only `prog` (`show`/`files [<name>]`/`status`/`help`) со скрытыми алиасами `isp`/`swd`/`rpico` (по активному субмодулю). Устройства регистрируют свои команды в `begin()`: `clock` (`device_clock-mech`, алиасы `c-*`), `ring` (`device_mech-ring`, алиасы `r-*`).
 
 ### Обработчики форматов (`module_program/module_prog/`)
 
@@ -758,6 +758,18 @@ AC-22 (негативная сборка без ядра) проверяются
 
 Подробности — `tests/core/README.md`, `tests/core/INVENTORY.md`,
 `tests/core/SYSTEM.md`, `tests/core/REPORT.md`.
+
+### Живые проверки на устройстве (skills)
+
+- `.kilo/skills/live-debug/SKILL.md` — сборка под env, прошивка по COM-порту
+  (`firmware`/`uploadfs`), serial-монитор, HTTP-эндпоинты, OTA, чтение DEBUG-логов.
+- `.kilo/skills/serial-terminal-test/SKILL.md` — автоматизированный живой тест
+  терминальных команд через PowerShell/.NET `SerialPort`: определение env по `ver`,
+  прошивка firmware-only, пакетная отправка команд и захват вывода. Обязательно
+  `DtrEnable`/`RtsEnable = $true` до `Open()` (иначе CP210x держит ESP32 в сбросе и
+  ввода нет), пауза 2–4 с на загрузку, `DiscardInBuffer()`, пауза 1–2.5 с на команду;
+  матрица проверки `help`/алиасов/подкоманд/ошибок/read-only и диагностика пустого
+  вывода — в skill. Новые терминальные команды проверять этим skill после сборки.
 
 ### Файлы версий
 
@@ -914,9 +926,10 @@ avr-fota/
 - **UI `macros.html` не проверялся в браузере:** интерактив (перетаскивание `.splitter`,
   независимость чекбоксов `SEL`/`CUR_EDIT`, `indeterminate` чекбокса «выделить всё»,
   кнопки start/stop) собран, но вживую не тестировался.
-- **`module_program` — терминальные команды программатора:** активных команд нет
-  (`flash`/`flash2`/`stm32`/`swdf`/`avr` удалены). Планируются `isp`/`swd` (OPEN-9).
-  Для будущих HIL полезно завести `SWD_RST_PIN` по аналогии с RP2040.
+- **`module_program` — терминальные команды программатора:** OPEN-9 закрыт — read-only
+  `prog` (`show`/`files [<name>]`/`status`/`help`) + скрытые алиасы `isp`/`swd`/`rpico`;
+  старые `flash`/`flash2`/`stm32`/`swdf`/`avr` удалены. Для будущих HIL полезно завести
+  `SWD_RST_PIN` по аналогии с RP2040.
 - **`module_macros` — refs при массовом переименовании/удалении:** при удалении
   `unregisterFile()` освобождает активный runtime до сдвига `_files`; при будущих
   доработках массового переименования/удаления проверять отсутствие висячих Lua-refs.
