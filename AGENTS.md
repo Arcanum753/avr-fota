@@ -66,9 +66,9 @@
 | `module_i2c-mapper` | `src/module_i2c-mapper/` | I2C-сканер |
 | `module_RDA5807m` | `src/module_RDA5807m/` | FM/RDS-приёмник RDA5807M, источник времени (**freeze**) |
 | `module_veml7700` | `src/module_veml7700/` | люксметр VEML7700 (I2C) |
-| `bmp280` | `src/module_bmp280/` | датчик температуры и давления BMP280 (I2C) |
-| `CCS811` | `src/module_ccs811/` | датчик качества воздуха CCS811 (I2C) |
-| `HDC1080` | `src/module_hdc1080/` | датчик температуры и влажности HDC1080 (I2C) |
+| `module_bmp280` | `src/module_bmp280/` | датчик температуры и давления BMP280 (I2C) |
+| `module_ccs811` | `src/module_ccs811/` | датчик качества воздуха CCS811 (I2C) |
+| `module_hdc1080` | `src/module_hdc1080/` | датчик температуры и влажности HDC1080 (I2C) |
 | `module_uart2tcp` | `src/module_uart2tcp/` | UART2↔TCP/WebSocket мост (веб-терминал `term.min.js`) |
 | `device_clock-mech` | `src/device_clock-mech/` | часы механические |
 | `device_mech-ring` | `src/device_mech-ring/` | часы механические с боем |

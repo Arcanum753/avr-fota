@@ -26,13 +26,6 @@ SRC_FOLDER = "src"
 DEFAULT_OWNER = "Arcanum753"
 GITHUB_TEMPLATE = "https://github.com/{owner}/{repo}.git"
 
-# Алиасы: папка компонента в src/ -> имя репозитория (если отличается).
-REPO_ALIASES = {
-    "module_bmp280": "bmp280",
-    "module_ccs811": "CCS811",
-    "module_hdc1080": "HDC1080",
-}
-
 # Встроенные компоненты ядра — не клонируются.
 BUILTIN_COMPONENTS = {"module_template"}
 
@@ -293,11 +286,9 @@ def collect_components(project_dir: Path, env_name: str,
         name = raw.strip()
         if not name:
             continue
-        # Обратный алиас: repo -> папка компонента.
-        folder = next((k for k, v in REPO_ALIASES.items() if v == name), name)
-        if folder in BUILTIN_COMPONENTS:
+        if name in BUILTIN_COMPONENTS:
             continue
-        components.add((folder, folder))
+        components.add((name, name))
 
     return expand_dependencies(project_dir, components)
 
@@ -306,12 +297,8 @@ def collect_components(project_dir: Path, env_name: str,
 # Клонирование
 # ============================================================
 
-def repo_name_for(component: str) -> str:
-    return REPO_ALIASES.get(component, component)
-
-
 def repo_url_for(component: str, owner: str) -> str:
-    return GITHUB_TEMPLATE.format(owner=owner, repo=repo_name_for(component))
+    return GITHUB_TEMPLATE.format(owner=owner, repo=component)
 
 
 def main():
@@ -347,9 +334,8 @@ def main():
             name = raw.strip()
             if not name:
                 continue
-            folder = next((k for k, v in REPO_ALIASES.items() if v == name), name)
-            if folder not in BUILTIN_COMPONENTS:
-                components.add((folder, folder))
+            if name not in BUILTIN_COMPONENTS:
+                components.add((name, name))
         return expand_dependencies(project_dir, components)
 
     cloned_any = False
