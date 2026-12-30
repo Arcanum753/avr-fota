@@ -11,6 +11,7 @@
 - [Архитектура проекта](#архитектура-проекта)
   - [Ядра (core)](#ядра-core)
   - [Подключаемые модули](#подключаемые-модули)
+- [Статус репозиториев](#статус-репозиториев)
 - [Поддерживаемые платформы](#поддерживаемые-платформы)
 - [Таргеты (конфигурации сборки)](#таргеты-конфигурации-сборки)
 - [Базовый функционал](#базовый-функционал)
@@ -121,6 +122,39 @@
 | **device_mech-ring** | `src/device_mech-ring/` | `-D DEVICE_RINGMECH=1` | Механические часы с боем | `src/device_mech-ring/AGENTS.md` |
 | **device_electronica7_rgb** | `src/device_electronica7_rgb/` | `-D DEVICE_E7RGB=1` | Часы «Электроника-7» RGB (матрица) | `src/device_electronica7_rgb/AGENTS.md` |
 | **device_projection_clock** | `src/device_projection_clock/` | `-D DEVICE_PROJ_CLOCK=1` | Проекционные часы ЧЧ:ММ:СС (60 LED) | `src/device_projection_clock/AGENTS.md` |
+
+---
+
+## Статус репозиториев
+
+Сводка состояния репозиториев проекта по состоянию на 2026-12-31. Подробности и ограничения — в `README.md` и `AGENTS.md` соответствующего репозитория.
+
+| Компонент | Репозиторий | Состояние |
+|-----------|-------------|-----------|
+| **EspModular-Core** | [Arcanum753/EspModular-Core](https://github.com/Arcanum753/EspModular-Core) | Ядро проекта; актуальная ветка `dev`, открытая бета |
+| **otasyncer-server** | [Arcanum753/otasyncer-server](https://github.com/Arcanum753/otasyncer-server) | Рабочий; открытая бета; поддерживается только Windows 10 |
+| **module_program** | [Arcanum753/module_program](https://github.com/Arcanum753/module_program) | Рабочий; RP2040 проверен на HIL, ISP/SWD — сборка/L2-контракт |
+| **module_udp** | [Arcanum753/module_udp](https://github.com/Arcanum753/module_udp) | Рабочий |
+| **module_editor** | [Arcanum753/module_editor](https://github.com/Arcanum753/module_editor) | Рабочий; без resource-bus |
+| **module_ds3231** | [Arcanum753/module_ds3231](https://github.com/Arcanum753/module_ds3231) | Рабочий (источник времени); без resource-bus |
+| **module_gpio** | [Arcanum753/module_gpio](https://github.com/Arcanum753/module_gpio) | Экспериментальный (демо/заглушка); без resource-bus |
+| **module_lcd-i2c** | [Arcanum753/module_lcd-i2c](https://github.com/Arcanum753/module_lcd-i2c) | Рабочий; без resource-bus |
+| **module_macros** | [Arcanum753/module_macros](https://github.com/Arcanum753/module_macros) | Рабочий (ESP32); UI не проверялся в браузере |
+| **module_otaclient** | [Arcanum753/module_otaclient](https://github.com/Arcanum753/module_otaclient) | Рабочий; OTA FW/FS проверены на HIL |
+| **module_progclient** | [Arcanum753/module_progclient](https://github.com/Arcanum753/module_progclient) | Рабочий (ESP32); прошивка цели проверена на HIL |
+| **module_rgb** | [Arcanum753/module_rgb](https://github.com/Arcanum753/module_rgb) | Рабочий; без resource-bus |
+| **module_i2c-mapper** | [Arcanum753/module_i2c-mapper](https://github.com/Arcanum753/module_i2c-mapper) | Рабочий |
+| **module_RDA5807m** | [Arcanum753/module_RDA5807m](https://github.com/Arcanum753/module_RDA5807m) | Заморожен (FREEZE); на железе не работает |
+| **module_veml7700** | [Arcanum753/module_veml7700](https://github.com/Arcanum753/module_veml7700) | Рабочий |
+| **module_bmp280** | [Arcanum753/module_bmp280](https://github.com/Arcanum753/module_bmp280) | Рабочий; проверен на HIL (ESP32) |
+| **module_ccs811** | [Arcanum753/module_ccs811](https://github.com/Arcanum753/module_ccs811) | Рабочий; проверен на HIL (ESP32) |
+| **module_hdc1080** | [Arcanum753/module_hdc1080](https://github.com/Arcanum753/module_hdc1080) | Рабочий; проверен на HIL (ESP32) |
+| **module_uart2tcp** | [Arcanum753/module_uart2tcp](https://github.com/Arcanum753/module_uart2tcp) | Рабочий (ESP32); проверен на HIL (4 стенда) |
+| **device_clock-mech** | [Arcanum753/device_clock-mech](https://github.com/Arcanum753/device_clock-mech) | Рабочий (ESP32); без resource-bus |
+| **device_mech-ring** | [Arcanum753/device_mech-ring](https://github.com/Arcanum753/device_mech-ring) | Рабочий (ESP32); требует `device_clock-mech`; без resource-bus |
+| **device_electronica7_rgb** | [Arcanum753/device_electronica7_rgb](https://github.com/Arcanum753/device_electronica7_rgb) | Рабочий (ESP32); resource-bus `e7` |
+| **device_projection_clock** | [Arcanum753/device_projection_clock](https://github.com/Arcanum753/device_projection_clock) | Рабочий (ESP32); resource-bus `proj_clock` |
+| **module_template** | [EspModular-Core/src/module_template](https://github.com/Arcanum753/EspModular-Core/tree/dev/src/module_template) | Входит в ядро; эталонный шаблон |
 
 ---
 
