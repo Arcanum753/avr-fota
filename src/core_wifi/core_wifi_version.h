@@ -1,5 +1,5 @@
 // Auto-generated version file for module: core_wifi
-// Generated: 2026-12-29 16:30
+// Generated: 2026-12-31 00:32
 // Environment: esp32-isp-progclient
 
 #ifndef CORE_WIFI_VERSION_H
@@ -10,10 +10,10 @@
 // ============================================================
 
 // Числовая версия (для сравнений)
-#define CORE_WIFI_VERSION 26
+#define CORE_WIFI_VERSION 1
 
 // Строковая версия
-#define CORE_WIFI_VERSION_STR "26"
+#define CORE_WIFI_VERSION_STR "1"
 
 // Хэш последнего обработанного коммита кода (без учёта *_version.h)
 #define CORE_WIFI_COMMIT_HASH "5b46ce8af0c671a9d1c20b4ef924337230985369"
@@ -39,7 +39,7 @@
 // ИНФОРМАЦИЯ О ГЕНЕРАЦИИ
 // ============================================================
 
-#define CORE_WIFI_GENERATED_TIME "2026-12-29 16:30"
-#define CORE_WIFI_GENERATED_TIMESTAMP "20261229_163006"
+#define CORE_WIFI_GENERATED_TIME "2026-12-31 00:32"
+#define CORE_WIFI_GENERATED_TIMESTAMP "20261231_003227"
 
 #endif // CORE_WIFI_VERSION_H

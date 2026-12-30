@@ -1,5 +1,5 @@
 // Auto-generated version file for module: core_json
-// Generated: 2026-11-17 08:11
+// Generated: 2026-12-31 00:32
 // Environment: esp32
 
 #ifndef CORE_JSON_VERSION_H
@@ -10,10 +10,10 @@
 // ============================================================
 
 // Числовая версия (для сравнений)
-#define CORE_JSON_VERSION 5
+#define CORE_JSON_VERSION 1
 
 // Строковая версия
-#define CORE_JSON_VERSION_STR "5"
+#define CORE_JSON_VERSION_STR "1"
 
 // Хэш последнего обработанного коммита кода (без учёта *_version.h)
 #define CORE_JSON_COMMIT_HASH "91d032845fcb4754d3366246e4307fc31900aded"
@@ -39,7 +39,7 @@
 // ИНФОРМАЦИЯ О ГЕНЕРАЦИИ
 // ============================================================
 
-#define CORE_JSON_GENERATED_TIME "2026-11-17 08:11"
-#define CORE_JSON_GENERATED_TIMESTAMP "20261117_081142"
+#define CORE_JSON_GENERATED_TIME "2026-12-31 00:32"
+#define CORE_JSON_GENERATED_TIMESTAMP "20261231_003227"
 
 #endif // CORE_JSON_VERSION_H

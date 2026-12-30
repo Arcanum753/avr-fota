@@ -1,5 +1,5 @@
 // Auto-generated version file for module: core_led
-// Generated: 2026-11-09 07:35
+// Generated: 2026-12-31 00:32
 // Environment: esp32-rgb
 
 #ifndef CORE_LED_VERSION_H
@@ -10,10 +10,10 @@
 // ============================================================
 
 // Числовая версия (для сравнений)
-#define CORE_LED_VERSION 3
+#define CORE_LED_VERSION 1
 
 // Строковая версия
-#define CORE_LED_VERSION_STR "3"
+#define CORE_LED_VERSION_STR "1"
 
 // Хэш последнего обработанного коммита кода (без учёта *_version.h)
 #define CORE_LED_COMMIT_HASH "ef8d4da0975bc38dacafb22721ce99469d67062d"
@@ -39,7 +39,7 @@
 // ИНФОРМАЦИЯ О ГЕНЕРАЦИИ
 // ============================================================
 
-#define CORE_LED_GENERATED_TIME "2026-11-09 07:35"
-#define CORE_LED_GENERATED_TIMESTAMP "20261109_073539"
+#define CORE_LED_GENERATED_TIME "2026-12-31 00:32"
+#define CORE_LED_GENERATED_TIMESTAMP "20261231_003227"
 
 #endif // CORE_LED_VERSION_H

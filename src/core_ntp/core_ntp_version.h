@@ -1,5 +1,5 @@
 // Auto-generated version file for module: core_ntp
-// Generated: 2026-12-29 16:30
+// Generated: 2026-12-31 00:32
 // Environment: esp32-isp-progclient
 
 #ifndef CORE_NTP_VERSION_H
@@ -10,10 +10,10 @@
 // ============================================================
 
 // Числовая версия (для сравнений)
-#define CORE_NTP_VERSION 15
+#define CORE_NTP_VERSION 1
 
 // Строковая версия
-#define CORE_NTP_VERSION_STR "15"
+#define CORE_NTP_VERSION_STR "1"
 
 // Хэш последнего обработанного коммита кода (без учёта *_version.h)
 #define CORE_NTP_COMMIT_HASH "a04eb853dca7500003c9a3ab38dbae90fe71c43e"
@@ -39,7 +39,7 @@
 // ИНФОРМАЦИЯ О ГЕНЕРАЦИИ
 // ============================================================
 
-#define CORE_NTP_GENERATED_TIME "2026-12-29 16:30"
-#define CORE_NTP_GENERATED_TIMESTAMP "20261229_163005"
+#define CORE_NTP_GENERATED_TIME "2026-12-31 00:32"
+#define CORE_NTP_GENERATED_TIMESTAMP "20261231_003227"
 
 #endif // CORE_NTP_VERSION_H
