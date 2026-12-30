@@ -4,6 +4,8 @@
 #include "../../../../src/core_sys/eertos.cpp"
 #include "../../../../src/core_led/core_led_engine.cpp"
 #include "../../../../src/core_led/common_module.cpp"
+#include "../../../../src/core_state/core_state_engine.cpp"
+#include "../../../../src/core_state/common_module.cpp"
 #include "../../../../src/core_ota/core_ota_engine.cpp"
 
 #include <unity.h>
@@ -11,6 +13,7 @@
 // Глобальные объекты, обычно определяемые в core_ota.cpp / core_sys.cpp.
 CLASS_CORE_OTA core_ota;
 CLASS_CORE_SYS core_sys;
+CLASS_CORE_STATE core_state;
 
 // Методы, определённые в core_ota.cpp (web/версии), в тестах не компилируются.
 void CLASS_CORE_OTA::web_Init() {}

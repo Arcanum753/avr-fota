@@ -24,6 +24,13 @@ PERFILE_THRESHOLD = {
     "core_sys": [("core_sys_time.cpp", 80.0), ("common_module.cpp", 80.0)],
 }
 
+# Для модулей с несколькими файлами, часть которых вне скоупа тестов
+# (например, форк Time.cpp в common/), ограничиваем фильтр покрытия
+# только тестируемым файлом.
+FILTER_FILES = {
+    "common": "common/common.cpp",
+}
+
 
 def perfile_check(gcovr, root, module):
     targets = PERFILE_THRESHOLD.get(module)
@@ -86,6 +93,8 @@ def main():
         return 0
 
     filt = os.path.join(args.root, "src", args.module)
+    if args.module in FILTER_FILES:
+        filt = os.path.join(args.root, "src", FILTER_FILES[args.module])
     cmd = [gcovr, "--root", args.root, "--filter", filt,
            "--txt-metric", "line", "--txt", "--gcov-ignore-parse-errors"]
     try:
