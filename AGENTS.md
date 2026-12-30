@@ -1,4 +1,4 @@
-# EspModular-Core (AVR-FOTA): архитектура и система сборки
+# EspModular-Core: архитектура и система сборки
 
 ## Обзор
 
