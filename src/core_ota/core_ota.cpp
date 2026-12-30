@@ -274,6 +274,7 @@ void CLASS_CORE_OTA::updateFileExecute (AsyncWebServerRequest *request) {
 
 	// Аренда busy на загрузку завершена (успех, ошибка или отказ).
 	if (_otaBusyHeld) {
+		core_state.releaseMode(OTA_BUSY_OWNER);
 		core_state.busyRelease(OTA_BUSY_OWNER);
 		_otaBusyHeld = false;
 	}
@@ -343,6 +344,7 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
     // если ответ уже отправлен здесь, updateFileExecute() может не вызваться.
     auto releaseOtaBusy = [this]() {
         if (_otaBusyHeld) {
+            core_state.releaseMode(OTA_BUSY_OWNER);
             core_state.busyRelease(OTA_BUSY_OWNER);
             _otaBusyHeld = false;
         }
@@ -433,7 +435,21 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
         if (typeOTAfile == FILE_TYPE_FIRMWARE) { updatePartition = U_FLASH; }
         
         DEBUGOTA("Update partition: %d\r\n", updatePartition);
-        
+
+        // Режим ядра: FW → ota, FS → fs_update (владелец "ota").
+        int reqMode = (typeOTAfile == FILE_TYPE_FILESYSTEM)
+                          ? CORE_MODE_FS_UPDATE : CORE_MODE_OTA;
+        uint8_t reqPrio = (typeOTAfile == FILE_TYPE_FILESYSTEM) ? 60 : 70;
+        if (core_state.requestMode(reqMode, reqPrio, OTA_BUSY_OWNER) != BUS_OK) {
+            String modeText = core_state.modeErrorText();
+            DEBUGOTA("OTA upload rejected: %s\r\n", modeText.c_str());
+            request->send(409, "text/plain", modeText);
+            _otaUploadErrorOccurred = true;
+            _otaUploadResponseSent = true;
+            releaseOtaBusy();
+            return;
+        }
+
         fsEnd();
         
 #if defined(ESP8266)
@@ -475,9 +491,14 @@ void CLASS_CORE_OTA::html_uploadUpdateFile(AsyncWebServerRequest *request, Strin
     }
     if (_otaUploadResponseSent)   { return; }
 
-    if (_otaBusyHeld && !core_state.busyRenew(OTA_BUSY_OWNER)) {
-        String busyText = core_state.busyErrorText();
+    if (_otaBusyHeld && (!core_state.busyRenew(OTA_BUSY_OWNER)
+                         || !core_state.isModeOwner(OTA_BUSY_OWNER))) {
+        String busyText = core_state.isModeOwner(OTA_BUSY_OWNER)
+                              ? core_state.busyErrorText()
+                              : core_state.modeErrorText();
         DEBUGOTA("OTA upload lease lost: %s\r\n", busyText.c_str());
+        core_state.releaseMode(OTA_BUSY_OWNER);
+        core_state.busyRelease(OTA_BUSY_OWNER);
         _otaBusyHeld = false;
         _otaUploadErrorOccurred = true;
         _otaUploadResponseSent = true;

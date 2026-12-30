@@ -176,11 +176,12 @@ void CLASS_CORE_SYS::s_cmdSys() {
             Serial.println("Usage: sys mode [init|normal|ota|fs_update|prog|test|<0..5>]");
             return;
         }
-        int rc = core_state.requestMode(m);
+        int rc = core_state.requestMode(m, 50, "manual");
         if (rc == 0) {
             SYS_PRINTF("Core mode set: %s (%d)\r\n", modeName().c_str(), core_state.getMode());
         } else {
-            SYS_PRINTF("Core mode set failed: rc=%d\r\n", rc);
+            SYS_PRINTF("Core mode set failed: %s (rc=%d)\r\n",
+                       core_state.modeErrorText().c_str(), rc);
         }
         return;
     }

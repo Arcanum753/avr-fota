@@ -1,6 +1,6 @@
 // Auto-generated version file for module: core_task
-// Generated: 2026-09-12 20:03
-// Environment: esp32
+// Generated: 2026-12-29 16:30
+// Environment: esp32-isp-progclient
 
 #ifndef CORE_TASK_VERSION_H
 #define CORE_TASK_VERSION_H
@@ -10,36 +10,36 @@
 // ============================================================
 
 // Числовая версия (для сравнений)
-#define CORE_TASK_VERSION 2
+#define CORE_TASK_VERSION 3
 
 // Строковая версия
-#define CORE_TASK_VERSION_STR "2"
+#define CORE_TASK_VERSION_STR "3"
 
 // Хэш последнего обработанного коммита кода (без учёта *_version.h)
-#define CORE_TASK_COMMIT_HASH "91541193008483a9050eebda5628c6b428b967f9"
+#define CORE_TASK_COMMIT_HASH "5b46ce8af0c671a9d1c20b4ef924337230985369"
 
 // ============================================================
 // ДАТА ПОСЛЕДНЕГО ИЗМЕНЕНИЯ
 // ============================================================
 
 // Дата в формате yyyy.mm.dd hh.mm (как строка)
-#define CORE_TASK_COMMIT_DATE_STR "2026.09.12 20:01"
+#define CORE_TASK_COMMIT_DATE_STR "2026.12.29 16:07"
 
 // Компоненты даты (для числовых операций)
 #define CORE_TASK_COMMIT_YEAR 2026
-#define CORE_TASK_COMMIT_MONTH 9
-#define CORE_TASK_COMMIT_DAY 12
-#define CORE_TASK_COMMIT_HOUR 20
-#define CORE_TASK_COMMIT_MINUTE 1
+#define CORE_TASK_COMMIT_MONTH 12
+#define CORE_TASK_COMMIT_DAY 29
+#define CORE_TASK_COMMIT_HOUR 16
+#define CORE_TASK_COMMIT_MINUTE 7
 
 // Полная дата в формате YYYY-MM-DD HH:MM (для отладки)
-#define CORE_TASK_COMMIT_DATE "2026-09-12 20:01"
+#define CORE_TASK_COMMIT_DATE "2026-12-29 16:07"
 
 // ============================================================
 // ИНФОРМАЦИЯ О ГЕНЕРАЦИИ
 // ============================================================
 
-#define CORE_TASK_GENERATED_TIME "2026-09-12 20:03"
-#define CORE_TASK_GENERATED_TIMESTAMP "20260912_200312"
+#define CORE_TASK_GENERATED_TIME "2026-12-29 16:30"
+#define CORE_TASK_GENERATED_TIMESTAMP "20261229_163006"
 
 #endif // CORE_TASK_VERSION_H

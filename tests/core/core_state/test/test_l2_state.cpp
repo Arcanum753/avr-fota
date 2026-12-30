@@ -16,6 +16,7 @@ public:
     using CLASS_CORE_STATE::_resCount;
     using CLASS_CORE_STATE::_nsCount;
     using CLASS_CORE_STATE::_async;
+    using CLASS_CORE_STATE::_res;
 };
 
 // ============================================================
@@ -327,10 +328,117 @@ static void test_mode_busy_conflicts(void) {
 static void test_mode_prio(void) {
     TestState st;
     st.setMode(CORE_MODE_NORMAL);
-    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_OTA, 60));
-    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, st.requestMode(CORE_MODE_FS_UPDATE, 40));
-    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_FS_UPDATE, 80));
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_OTA, 60, "ota"));
+    // Без вытеснения: даже больший prio другого владельца → BUSY.
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, st.requestMode(CORE_MODE_FS_UPDATE, 80, "fs"));
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_OTA, st.getMode());
+    TEST_ASSERT_EQUAL_STRING("ota", st.modeOwner().c_str());
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.releaseMode("ota"));
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_NORMAL, st.getMode());
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_FS_UPDATE, 80, "fs"));
     TEST_ASSERT_EQUAL_INT(CORE_MODE_FS_UPDATE, st.getMode());
+}
+
+static void test_mode_owner_depth_and_release(void) {
+    TestState st;
+    st.setMode(CORE_MODE_NORMAL);
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_OTA, 70, "ota"));
+    TEST_ASSERT_TRUE(st.isModeOwner("ota"));
+    TEST_ASSERT_FALSE(st.isModeOwner("prog"));
+    // Повторный запрос тем же владельцем того же режима — depth++.
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_OTA, 70, "ota"));
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.releaseMode("ota"));
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_OTA, st.getMode());
+    TEST_ASSERT_TRUE(st.isModeOwner("ota"));
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.releaseMode("ota"));
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_NORMAL, st.getMode());
+    TEST_ASSERT_FALSE(st.isModeOwner("ota"));
+    TEST_ASSERT_EQUAL_STRING("", st.modeOwner().c_str());
+
+    // Чужой release — no-op; пустой/некорректный — ошибка аргумента.
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.releaseMode("prog"));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BAD_VALUE, st.releaseMode(nullptr));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BAD_VALUE, st.releaseMode(""));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BAD_VALUE, st.requestMode(CORE_MODE_OTA, 70, nullptr));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BAD_VALUE, st.requestMode(CORE_MODE_OTA, 70, ""));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BAD_VALUE, st.requestMode(CORE_MODE_INIT, 10, "x"));
+
+    // Тот же владелец не может сменить режим без release; другой long — BUSY.
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_OTA, 70, "ota"));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, st.requestMode(CORE_MODE_FS_UPDATE, 60, "ota"));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, st.requestMode(CORE_MODE_PROG, 80, "prog"));
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.releaseMode("ota"));
+    // Принудительный setMode сбрасывает владельца.
+    st.setMode(CORE_MODE_PROG);
+    TEST_ASSERT_EQUAL_STRING("", st.modeOwner().c_str());
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, st.requestMode(CORE_MODE_OTA, 70, "ota"));
+}
+
+static void test_mode_test_owner_rules(void) {
+    TestState st;
+    st.setMode(CORE_MODE_NORMAL);
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_TEST, 100, "manual"));
+    TEST_ASSERT_TRUE(st.isModeOwner("manual"));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, st.requestMode(CORE_MODE_OTA, 70, "ota"));
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.releaseMode("manual"));
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_NORMAL, st.getMode());
+
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_OTA, 70, "ota"));
+    // manual не может прервать/снять чужой long-режим.
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_BUSY, st.requestMode(CORE_MODE_NORMAL, 50, "manual"));
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_NORMAL, 0, "ota"));
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_NORMAL, st.getMode());
+}
+
+static void test_mode_timeout_owner(void) {
+    TestState st;
+    st.setMode(CORE_MODE_NORMAL);
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_OTA, 70, "ota"));
+    mockMillisAdvance(1800001);
+    st.loop();
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_NORMAL, st.getMode());
+    TEST_ASSERT_FALSE(st.isModeOwner("ota"));
+    TEST_ASSERT_EQUAL_STRING("", st.modeOwner().c_str());
+}
+
+static void test_mode_init_to_normal_and_flags(void) {
+    TestState st;
+    st.register_resources();
+    st.regStateAs("system.safe", BusValue::BOOL, "safe", false);
+    st.regStateAs("system.idle", BusValue::BOOL, "idle", false);
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_INIT, st.getMode());
+    TEST_ASSERT_FALSE(st.getBool("system.safe"));
+    TEST_ASSERT_FALSE(st.getBool("system.idle"));
+
+    st.loop();  // первый тик: init -> normal, safe/idle -> true
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_NORMAL, st.getMode());
+    TEST_ASSERT_EQUAL_INT(CORE_MODE_NORMAL, st.getInt("system.mode", -1));
+    TEST_ASSERT_TRUE(st.getBool("system.safe"));
+    TEST_ASSERT_TRUE(st.getBool("system.idle"));
+
+    // Длительная операция: safe=no, idle=no (сразу при смене режима, даже до loop()).
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.requestMode(CORE_MODE_OTA, 70, "ota"));
+    TEST_ASSERT_FALSE(st.getBool("system.safe"));
+    TEST_ASSERT_FALSE(st.getBool("system.idle"));
+    st.loop();
+    TEST_ASSERT_FALSE(st.getBool("system.safe"));
+    TEST_ASSERT_FALSE(st.getBool("system.idle"));
+
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.releaseMode("ota"));
+    TEST_ASSERT_TRUE(st.getBool("system.safe"));
+    TEST_ASSERT_TRUE(st.getBool("system.idle"));
+    st.loop();
+    TEST_ASSERT_TRUE(st.getBool("system.safe"));
+    TEST_ASSERT_TRUE(st.getBool("system.idle"));
+
+    // Обычный режим + busy: safe=yes, idle=no.
+    TEST_ASSERT_TRUE(st.busyAcquire("ring", 1000));
+    st.loop();
+    TEST_ASSERT_TRUE(st.getBool("system.safe"));
+    TEST_ASSERT_FALSE(st.getBool("system.idle"));
+    TEST_ASSERT_TRUE(st.busyRelease("ring"));
+    st.loop();
+    TEST_ASSERT_TRUE(st.getBool("system.idle"));
 }
 
 static void test_mode_timeout(void) {
@@ -416,6 +524,79 @@ static void test_system_mode_resource_sync(void) {
     TEST_ASSERT_EQUAL_INT(CORE_MODE_NORMAL, st.getInt("system.mode", -1));
     TEST_ASSERT_EQUAL_STRING("normal",
         st.enumNameByIndex("system.mode", st.getInt("system.mode", -1)));
+}
+
+static void test_enum_pool_copy_and_limits(void) {
+    TestState st;
+    static char v1[3][CORE_STATE_ENUM_STR_LEN] = { "one", "two", "three" };
+    const char* ptrs[3] = { v1[0], v1[1], v1[2] };
+    st.setNamespace("p");
+    TEST_ASSERT_TRUE(st.regEnum("e", 3, ptrs, "e"));
+    // Имена скопированы в пул core_state: изменение источника не влияет.
+    strncpy(v1[0], "XXX", CORE_STATE_ENUM_STR_LEN);
+    TEST_ASSERT_EQUAL_STRING("one", st.enumNameByIndex("p.e", 0));
+    TEST_ASSERT_EQUAL_INT(1, st.enumIndexByName("p.e", "two"));
+    BusResInfo info;
+    TEST_ASSERT_EQUAL_INT(BUS_OK, st.info("p.e", info));
+    TEST_ASSERT_EQUAL_STRING("three", info.enumVals[2]);
+
+    // Пустой/слишком длинный список: отказ, enumCount=0.
+    TEST_ASSERT_TRUE(st.regEnum("empty", 0, nullptr, "empty"));
+    TEST_ASSERT_EQUAL_INT(-1, st.enumIndexByName("p.empty", "x"));
+    TEST_ASSERT_TRUE(st.enumNameByIndex("p.empty", 0) == nullptr);
+
+    static char longName[CORE_STATE_ENUM_STR_LEN + 1];
+    memset(longName, 'a', CORE_STATE_ENUM_STR_LEN);
+    longName[CORE_STATE_ENUM_STR_LEN] = 0;
+    const char* bad[1] = { longName };
+    TEST_ASSERT_FALSE(st.regEnum("bad", 1, bad, "bad"));
+    TEST_ASSERT_TRUE(st.enumNameByIndex("p.bad", 0) == nullptr);
+
+    static char maxName[CORE_STATE_ENUM_STR_LEN];
+    memset(maxName, 'b', CORE_STATE_ENUM_STR_LEN - 1);
+    maxName[CORE_STATE_ENUM_STR_LEN - 1] = 0;
+    const char* ok1[1] = { maxName };
+    TEST_ASSERT_TRUE(st.regEnum("max", 1, ok1, "max"));
+    TEST_ASSERT_EQUAL_STRING(maxName, st.enumNameByIndex("p.max", 0));
+
+    // Точное заполнение пула 32 слотами и отказ на 33-м (отдельный экземпляр).
+    TestState st2;
+    static const char* names[8] = { "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7" };
+    st2.setNamespace("p");
+    char nm[8];
+    for (int r = 0; r < 4; r++) {
+        snprintf(nm, sizeof(nm), "f%d", r);
+        TEST_ASSERT_TRUE(st2.regEnum(nm, 8, names, "fill"));
+    }
+    TEST_ASSERT_FALSE(st2.regEnum("over", 1, names, "over"));
+    // Повторная регистрация существующего освобождает его слоты.
+    TEST_ASSERT_TRUE(st2.regEnum("f0", 2, names, "refill"));
+    TEST_ASSERT_EQUAL_INT(1, st2.enumIndexByName("p.f0", "v1"));
+    TEST_ASSERT_TRUE(st2.regEnum("f0", 0, nullptr, "cleared"));
+    TEST_ASSERT_TRUE(st2.enumNameByIndex("p.f0", 0) == nullptr);
+}
+
+static void test_async_mode_rejected(void) {
+    TestState st;
+    static const char* vals[] = { "off", "auto", "macro" };
+    st.setNamespace("am");
+    TEST_ASSERT_TRUE(st.regEnum("mode", 3, vals, "mode"));
+    // .mode только sync: async write-функция отклоняется на регистрации.
+    TEST_ASSERT_FALSE(st.regFuncAsync("mode", "i->", "mode", asyncStart, nullptr, 10000));
+    // Защитная проверка applyValue для принудительно проставленной async-функции.
+    int idx = -1;
+    for (uint16_t i = 0; i < st._resCount; i++) {
+        if (strcmp(st._res[i].name, "am.mode") == 0) { idx = (int)i; break; }
+    }
+    TEST_ASSERT_TRUE(idx >= 0);
+    st._res[idx].isFunc = true;
+    st._res[idx].async = true;
+    st._res[idx].field[0] = 'm'; st._res[idx].field[1] = 'o';
+    st._res[idx].field[2] = 'd'; st._res[idx].field[3] = 'e'; st._res[idx].field[4] = 0;
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_NOT_SUPPORTED,
+        st.applyValue("am.mode", BusValue::en(1)));
+    TEST_ASSERT_EQUAL_INT(BUS_ERR_NOT_SUPPORTED, st.mode("am", 2));
+    st.clearNamespace();
 }
 
 static void test_system_mode_apply_routes_request(void) {
@@ -639,10 +820,17 @@ int main(int, char**) {
     RUN_TEST(test_async_per_owner_limit);
     RUN_TEST(test_async_start_failure_releases_slot);
 
+    RUN_TEST(test_enum_pool_copy_and_limits);
+    RUN_TEST(test_async_mode_rejected);
+
     RUN_TEST(test_modes_basic);
     RUN_TEST(test_mode_busy_conflicts);
     RUN_TEST(test_mode_prio);
+    RUN_TEST(test_mode_owner_depth_and_release);
+    RUN_TEST(test_mode_test_owner_rules);
     RUN_TEST(test_mode_timeout);
+    RUN_TEST(test_mode_timeout_owner);
+    RUN_TEST(test_mode_init_to_normal_and_flags);
     RUN_TEST(test_module_mode_saves_only_mode);
     RUN_TEST(test_apply_value_mode_saves_only_mode);
     RUN_TEST(test_module_mode_without_save_mode);

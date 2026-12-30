@@ -440,7 +440,14 @@ FCFS). Для ядровых источников `core_begin` дополнит�
 `core_sys.startTimeService()` (после `core_register_resources()`).
 
 **Типы:** `BOOL / I32 / F32 / STR / TIME / ENUM`. F32 в UI/JSON — 3 знака после запятой.
-ENUM хранит индекс, значения задаются `regEnum`.
+ENUM хранит индекс, строковые имена задаёт `regEnum()`; `core_state` **копирует** имена в
+собственный пул фиксированных 24-байтных ячеек (`CORE_STATE_ENUM_STR_LEN=24` — до 23
+символов + `'\0'`, пул `CORE_STATE_ENUM_POOL_SLOTS=32`, ~768 Б). Контракт единый для ядра
+и модулей: слишком длинное имя/переполнение пула → `regEnum()=false` (rollback, `DEBUGSTATE`),
+`count=0`/`values=nullptr` → `enumCount=0` (модуль может не иметь имён: `enumNameByIndex`
+возвращает `nullptr`, каталог без `enum`). `.mode` — только sync write-функция:
+`regFuncAsync()` для `*.mode` отклоняется, `applyValue()`/`mode()` для async `.mode` →
+`ERR_NOT_SUPPORTED`.
 
 **Коды возврата:** `0` — успех, `>0` — коды модуля (`regFuncCode`), `<0` — ошибки ядра
 (`-1` NOT_REGISTERED, `-2` NOT_FOUND, `-3` BAD_TYPE, `-4` BAD_ARGC, `-5` BAD_VALUE,
@@ -456,7 +463,7 @@ ENUM хранит индекс, значения задаются `regEnum`.
 активном caller-контексте и `DEBUG_STATE` логируется warning. Ядро и `macros` —
 привилегированные.
 
-**Режимы модуля:** `off / auto / macro`. `idle` — не режим, а флаг ядра (`system.idle`).
+**Режимы модуля:** `off / auto / macro`.
 Режим хранится в `config_xxx.json` (`"mode"`), модуль сам читает/пишет. Модуль публикует
 `regState("mode", ENUM, ...)` и sync-функцию `mode`; `core_state.mode(ns, v)` читает/пишет
 (`v < 0` — чтение). Переключение режима не сбрасывает внутреннюю логику модуля. Без
@@ -468,12 +475,35 @@ ENUM хранит индекс, значения задаются `regEnum`.
 `<ns>.save`. `system.mode` не персистится.
 
 **Режимы ядра (`system.mode`):** `init / normal / ota / fs_update / prog / test`.
-`system.safe` — булев флаг, параллелен любому режиму. Блокировка — через режим, не mutex.
-Ручной `test` имеет таймаут (дефолт 30 мин, `/config_state.json` → `test_timeout_s`),
-длительные операции — абсолютный таймаут (`op_timeout_s`). Пока идёт длительная операция,
-вход в `test` — `ERR_BUSY`; пока пользователь в `test` — автономные `ota`/`fs_update` ждут.
-При конфликте длительных операций разрешает `prio` (при равенстве FCFS). Модуль узнаёт о смене
-режима через `getMode()`/`requestMode()` или событие `system.mode_changed`.
+Блокировка — через режим, не mutex. Владение: `requestMode(m, prio, owner)` /
+`releaseMode(owner)` / `isModeOwner(owner)` / `modeOwner()` / `modeErrorText()`;
+приоритеты `test=100, prog=80, ota=70, fs_update=60, manual=50`; **без вытеснения**:
+чужой активный long/test → `BUS_ERR_BUSY`, тот же владелец — только тот же режим (depth++),
+для смены сначала `releaseMode(owner)`. `releaseMode` возвращает `normal` при depth=0;
+чужой release — no-op. `setMode(m)` — принудительный отладочный переход (сбрасывает
+владельца). `requestMode(m)`/`requestMode(m, prio)` — обёртки с owner `"manual"` (так же
+работают `sys mode` и запись `system.mode` через шину). Первый тик `core_state.loop()`
+переводит `init → normal`. Таймауты: ручной `test` — `test_timeout_s` (дефолт 30 мин),
+`ota/fs_update/prog` — абсолютный `op_timeout_s` (дефолт 1800 с, `/config_state.json`);
+при истечении — принудительный `normal`, операция обязана заметить потерю через
+`isModeOwner(owner)` (как потерю busy) и прерваться. Пока идёт long, вход в `test` —
+`ERR_BUSY`; пока `test` — автономные `ota`/`fs_update`/`prog` ждут (`ERR_BUSY`).
+Модуль узнаёт о смене режима через `getMode()`/`requestMode()` или событие
+`system.mode_changed`.
+
+**Автопереходы (карта):** `core_ota` web `/update` (FW → `ota` owner `ota` prio 70,
+FS → `fs_update` owner `ota` prio 60) и ArduinoOTA (`ota`, owner `ota`); `module_otaclient`
+(FW → `ota`, FS → `fs_update`, owner `otaclient`); `module_program`/`module_progclient`
+(прошивка целевого МК → `prog`, owner `prog`, prio 80; общий хелпер
+`Class_ProgBase::_releaseProgBusy()` освобождает mode+busy, `isModeOwner("prog")`
+проверяется в шагах прошивки и при busyRenew). Порядок: `busyAcquire/Transfer(owner)` →
+`requestMode(mode, prio, owner)` (при отказе — освободить busy и вернуть ошибку);
+на завершении `releaseMode(owner)` → `busyRelease(owner)`. Обычный `/fs/upload` и ручной
+`ntp sync` режим не берут (только конфликтуют с long/test).
+
+**Флаги `system.safe` / `system.idle`** (read-only, регистрирует `core_sys`, публикует
+`core_state.loop()` при изменении): `safe = (mode == init || mode == normal)` (false в
+`ota/fs_update/prog/test`); `idle = safe && !isBusy()`. `idle` — не режим, а флаг ядра.
 
 **Глобальный флаг занятости (`busy`):** отдельный от `system.mode` механизм, запрещающий
 одновременные сетевые/длительные операции. Эксклюзивная аренда с владельцем и TTL:
@@ -770,6 +800,42 @@ AC-22 (негативная сборка без ядра) проверяются
   ввода нет), пауза 2–4 с на загрузку, `DiscardInBuffer()`, пауза 1–2.5 с на команду;
   матрица проверки `help`/алиасов/подкоманд/ошибок/read-only и диагностика пустого
   вывода — в skill. Новые терминальные команды проверять этим skill после сборки.
+- `.kilo/skills/esp32-serial-flash/SKILL.md` (**только ESP32**) — универсальная сборка и
+  прошивка по COM (PowerShell/PlatformIO): остановка и запрос пользователю включить чип,
+  `ver` для env, firmware-only upload, fallback esptool 460800 (offsets из
+  `partitions_esp32.csv`), обновление отдельных файлов/FS без потери настроек, проверка
+  `ver`/`sys`/`/state/info`, диагностика DTR/RTS/порта.
+- `.kilo/skills/esp32-ota-server-otaclient/SKILL.md` (**только ESP32**) — сквозная OTA через
+  `otasyncer-server` + `module_otaclient`: подготовка новой версии, `/manifest.json`,
+  политика `POST /api/device/<mac>/update-policy`, настройка `/otaclient.html`/`/otaclient/info`,
+  `/otaclient/test`/`teststatus`/`update`, контроль `system.mode/safe/idle` и логов,
+  проверка после ребута и диагностика (IP/политика/firewall/auth).
+- `.kilo/skills/esp32-rpico-target-flash/SKILL.md` (**только ESP32**, env
+  `esp32-rpico-progclient`) — прошивка целевого RP2040 через `module_program` (`prog`) +
+  `submodule_rpico` + `module_progclient`: подключение/питание, `/project.html`,
+  `/prog/flash`/`/prog.html`, терминал `prog show/status` (строка `Core mode/safe/idle`),
+  серверная карточка `RP2040/<project>` + `allowTargetProgUpdate`, контроль `mode=prog`,
+  `423`/`409`/BUSY, блокировки FS, диагностика `/rpico/diag`, восстановление BOOTSEL+USB.
+
+**HIL 2026-12-30 (ядро + module_program/submodule_rpico + module_otaclient/progclient):**
+env `esp32-rpico-progclient`, COM4, ESP32 `esp32_Pico` (D004, IP 192.168.1.224, MAC
+`08:3A:F2:AB:A5:3C`), RP2040 подключён; прошивка `0.021.20261230_1743.0236`
+(firmware-only, FS 0228/конфиги сохранены). Проверено: после загрузки
+`mode=normal`, `safe/idle=yes`; `/state/catalog` отдаёт имена ENUM из пула; `sys mode test`
++ `op_timeout_s/test_timeout_s=5` возвращают `normal` по таймауту; `sys mode ota` →
+`sys mode prog` → `Mode busy: manual (rc=-8)`; в `ota/prog` запись в FS `409 BUSY`;
+`/otaclient/update` (FW 0233→0234 и авто 0235→0236 через `powerOn`) даёт `mode=ota`,
+`safe/idle=false` (сразу, без `loop()`), `ERR_BUSY` на смену режима, после ребута новая
+FW и `normal/safe/idle=yes`; ручная прошивка RP2040 (`/fs/upload` + `/prog/flash` `pico_hil.bin`)
+— `mode=prog`, `safe/idle=false`, повторный `/prog/flash` `423 busy`, итог `prog_status=ok`;
+`progclient` autoFlash карточки `RP2040/ololo_rp20` v7 — `downloaded` + `flashed ok=true`,
+`lastInstalledVersion=7`, `state=idle`; `prog show/status` печатают
+`Core mode: normal (safe: yes, idle: yes)` и не меняют `busy`/`mode`.
+Ограничения HIL: web `/update` (core_ota) и ArduinoOTA отдельно не прогонялись (в
+`core_ota` проверен только отказ по версии `fileNameCheck`; путь otaclient покрыт);
+ISP/SWD-субмодули — только сборка/L2-контракт (на стенде RP2040); host-тесты
+`core_fs`/`core_wifi`/`core_ota` в WSL упираются в окружение native-тестов
+(нет мока `Updater.h`/`ESPAsyncUDP.h` при локальном `module_udp`), не в правки ядра.
 
 ### Файлы версий
 
@@ -933,11 +999,6 @@ avr-fota/
 - **`module_macros` — refs при массовом переименовании/удалении:** при удалении
   `unregisterFile()` освобождает активный runtime до сдвига `_files`; при будущих
   доработках массового переименования/удаления проверять отсутствие висячих Lua-refs.
-- **Низкий приоритет (аудит ядра):**
-  - `core_state::regEnum()` хранит сырые `const char*` из `enumVals` (контракт «строки
-    живут вечно»; сейчас все вызовы статические, но хрупко);
-  - `applyValue()` для ресурса `*.mode` с async write-функцией не вызывает `save_mode`
-    (сейчас все `.mode` sync).
 - **Глобальный `busy` и автоматический NTP:** ручные сетевые операции, фоновые
   `otaclient`/`progclient`/`udp broadcast` и автоматический автомат Wi-Fi уже используют
   аренду `busy`; автоматический фоновый NTP пока не проверяет занятость.

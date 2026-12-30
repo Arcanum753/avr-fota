@@ -105,10 +105,18 @@ public:
     String busyErrorText();
 
     // --- Режимы ---
+    // setMode() — низкоуровневый/отладочный принудительный переход (сбрасывает владельца).
+    // requestMode(m, prio, owner) — захват режима с владельцем (без вытеснения чужого);
+    // releaseMode(owner) — освобождение режима владельца (возврат в normal при depth=0).
     int setMode(int m);
     int getMode();
     int requestMode(int m);
     int requestMode(int m, uint8_t prio);
+    int requestMode(int m, uint8_t prio, const char* owner);
+    int releaseMode(const char* owner);
+    bool isModeOwner(const char* owner);
+    String modeOwner();
+    String modeErrorText();
 
     // --- Каталог для UI ---
     void catalogToJson(JsonDocument& doc);
@@ -141,19 +149,26 @@ private:
     bool saveConfigState();
 
     // Внутренняя логика
-    int  findRes(const char* name);
-    int  findFunc(const char* name);
-    int  findNs(const char* ns, bool create);
+    int findRes(const char* name);
+    int findFunc(const char* name);
+    int findNs(const char* ns, bool create);
     void makeFullName(char* out, const char* name);
-    int  writeRes(int idx, const BusValue& v, bool checkAccess);
+    int writeRes(int idx, const BusValue& v, bool checkAccess);
     // Сохраняет только режим модуля через <ns>.save_mode (bus-контракт).
-    int  persistModuleMode(const char* module_namespace);
+    int persistModuleMode(const char* module_namespace);
     void queueEvent(const char* evt, const BusValue& v);
     void dispatchEvents();
     void processAsyncTimeouts();
     void processModeTimeouts();
     bool busyExpireLocked(uint32_t nowMs);
     void processBusy();
+
+    // Пул строк ENUM: владение памятью в core_state (фикс. длина 24 Б).
+    void   enumPoolRelease(int idx);
+    const char* enumValAt(int idx, uint8_t i) const;
+    int    applyMode(int m, uint8_t prio, const char* owner, uint8_t depth);
+    static bool modeIsLong(int m);
+    void   publishSystemFlags();
 
 protected:
 #if defined(ESP32)
@@ -178,7 +193,7 @@ protected:
         void*           user      = nullptr;
         uint32_t        timeoutMs = 0;
         uint8_t         ownerId   = 0;
-        const char*     enumVals[CORE_STATE_MAX_ENUM] = { nullptr };
+        uint8_t         enumSlots[CORE_STATE_MAX_ENUM] = { 0 };
         uint8_t         enumCount = 0;
         struct { int code; const char* meaning; } codes[CORE_STATE_MAX_CODES];
         uint8_t         codeCount = 0;
@@ -253,12 +268,20 @@ protected:
 
     // Режимы
     uint8_t     _mode = CORE_MODE_INIT;
-    bool        _safe = false;
-    bool        _idle = false;
+    bool        _safe = false;        // последнее опубликованное system.safe
+    bool        _idle = false;        // последнее опубликованное system.idle
     uint32_t    _modeSinceMs = 0;
     uint32_t    _opTimeoutMs = 0;     // абсолютный таймаут длительной операции
     bool        _opHasTimeout = false;
     uint8_t     _opPrio = 50;
+    uint8_t     _modePrio = 50;
+    char        _modeOwner[CORE_STATE_MODE_OWNER_LEN] = { 0 };
+    uint8_t     _modeDepth = 0;
+    bool        _bootNormalDone = false;
+
+    // Пул строк ENUM (фикс. 24 байта на строку).
+    char        _enumPool[CORE_STATE_ENUM_POOL_SLOTS][CORE_STATE_ENUM_STR_LEN];
+    uint32_t    _enumSlotUsed = 0;
 
     // Глобальный busy: короткая критическая секция, без String/логов внутри.
     struct BusyLease {

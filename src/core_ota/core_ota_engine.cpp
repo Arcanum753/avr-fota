@@ -81,6 +81,22 @@ bool  CLASS_CORE_OTA::ConfigureOTA( String _hostname, String _password) {
 			}
 			_arduinoOtaBusyHeld = true;
 		}
+		if (core_state.requestMode(CORE_MODE_OTA, 70, OTA_BUSY_OWNER) != BUS_OK) {
+			DEBUGOTA("ArduinoOTA rejected: %s\r\n", core_state.modeErrorText().c_str());
+			if (_arduinoOtaBusyHeld) {
+				core_state.releaseMode(OTA_BUSY_OWNER);
+				core_state.busyRelease(OTA_BUSY_OWNER);
+				_arduinoOtaBusyHeld = false;
+			}
+			ledMacrosUpdateError();
+#if defined(ESP32)
+			Update.abort();
+#endif
+#if !defined(ESP32) && defined(ESP8266)
+			Update.end();
+#endif
+			return;
+		}
 		ledMacrosUpdateFirmware();	// ArduinoOTA обновляет только прошивку
 		DEBUGOTA("\r\n ArduinoOTA start. \r\n");
 	});
@@ -93,6 +109,7 @@ bool  CLASS_CORE_OTA::ConfigureOTA( String _hostname, String _password) {
 #endif
 	{
 		if (_arduinoOtaBusyHeld) {
+			core_state.releaseMode(OTA_BUSY_OWNER);
 			core_state.busyRelease(OTA_BUSY_OWNER);
 			_arduinoOtaBusyHeld = false;
 		}
@@ -103,11 +120,28 @@ bool  CLASS_CORE_OTA::ConfigureOTA( String _hostname, String _password) {
 		DEBUGOTA("\r\n ArduinoOTA end. \r\n");
 	}, _fs));
 	ArduinoOTA.onProgress([this](unsigned int progress, unsigned int total) {
-		if (_arduinoOtaBusyHeld) { core_state.busyRenew(OTA_BUSY_OWNER); }
+		if (_arduinoOtaBusyHeld) {
+			if (!core_state.busyRenew(OTA_BUSY_OWNER)
+			    || !core_state.isModeOwner(OTA_BUSY_OWNER)) {
+				DEBUGOTA("ArduinoOTA aborted: lease/mode lost\r\n");
+				core_state.releaseMode(OTA_BUSY_OWNER);
+				core_state.busyRelease(OTA_BUSY_OWNER);
+				_arduinoOtaBusyHeld = false;
+				ledMacrosUpdateError();
+#if defined(ESP32)
+				Update.abort();
+#endif
+#if !defined(ESP32) && defined(ESP8266)
+				Update.end();
+#endif
+				return;
+			}
+		}
 		DEBUGOTA("\t OTA update progress: %u%% \r\n", (progress / (total / 100)));
 	});
 	ArduinoOTA.onError([this](ota_error_t error) {
 		if (_arduinoOtaBusyHeld) {
+			core_state.releaseMode(OTA_BUSY_OWNER);
 			core_state.busyRelease(OTA_BUSY_OWNER);
 			_arduinoOtaBusyHeld = false;
 		}
@@ -162,6 +196,7 @@ int8_t CLASS_CORE_OTA::compareVersionDiffs(int32_t majorDiff, int32_t minorDiff,
 	 // Сброс флага, если аренда ota потеряна/истекла без завершения.
 	 if (_arduinoOtaBusyHeld && !core_state.isBusyOwner(OTA_BUSY_OWNER)) {
 		 _arduinoOtaBusyHeld = false;
+		 core_state.releaseMode(OTA_BUSY_OWNER);
 	 }
 	 // При чужой занятости ArduinoOTA не обслуживаем, пока аренда ota не наша.
 	 if (!_arduinoOtaBusyHeld && core_state.isBusy()) {

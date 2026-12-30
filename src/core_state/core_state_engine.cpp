@@ -187,18 +187,81 @@ bool CLASS_CORE_STATE::regState(const char* name, BusValue::Kind kind,
     return regStateAs(full, kind, desc, writable);
 }
 
+// Освободить слоты пула строк ENUM, занятые ресурсом.
+void CLASS_CORE_STATE::enumPoolRelease(int idx) {
+    if (idx < 0 || idx >= (int)_resCount) { return; }
+    BusRes& r = _res[idx];
+    for (uint8_t i = 0; i < r.enumCount && i < CORE_STATE_MAX_ENUM; i++) {
+        uint8_t s = r.enumSlots[i];
+        if (s < CORE_STATE_ENUM_POOL_SLOTS) {
+            _enumSlotUsed &= ~(1u << s);
+        }
+        r.enumSlots[i] = 0;
+    }
+    r.enumCount = 0;
+}
+
+// Строка имени ENUM-значения по индексу (из пула core_state) или nullptr.
+const char* CLASS_CORE_STATE::enumValAt(int idx, uint8_t i) const {
+    if (idx < 0 || idx >= (int)_resCount) { return nullptr; }
+    const BusRes& r = _res[idx];
+    if (i >= r.enumCount) { return nullptr; }
+    uint8_t s = r.enumSlots[i];
+    if (s >= CORE_STATE_ENUM_POOL_SLOTS) { return nullptr; }
+    if ((_enumSlotUsed & (1u << s)) == 0) { return nullptr; }
+    return _enumPool[s];
+}
+
 bool CLASS_CORE_STATE::regEnum(const char* name, int count, const char* const* values,
                                const char* desc) {
     char full[CORE_STATE_NAME_LEN];
     makeFullName(full, name);
     if (regStateAs(full, BusValue::ENUM, desc, true) == false) { return false; }
     int idx = findRes(full);
+    if (idx < 0) { return false; }
     BusRes& r = _res[idx];
-    r.enumCount = 0;
-    for (int i = 0; i < count && i < CORE_STATE_MAX_ENUM; i++) {
-        r.enumVals[i] = values[i];
-        r.enumCount++;
+
+    if (count < 0) { count = 0; }
+    if (count > CORE_STATE_MAX_ENUM) { count = CORE_STATE_MAX_ENUM; }
+    if (values == nullptr) { count = 0; }
+
+    // Старые слоты освобождаем; при ошибке новых имён enumCount остаётся 0.
+    enumPoolRelease(idx);
+
+    uint8_t tmpSlots[CORE_STATE_MAX_ENUM] = { 0 };
+    uint32_t mask = _enumSlotUsed;
+    if (count > 0) {
+        for (int i = 0; i < count; i++) {
+            const char* v = values[i];
+            if (v == nullptr || v[0] == 0) {
+                DEBUGSTATE("regEnum %s: empty enum name at %d\r\n", full, i);
+                return false;
+            }
+            size_t len = strlen(v);
+            if (len >= CORE_STATE_ENUM_STR_LEN) {
+                DEBUGSTATE("regEnum %s: name too long (%u >= %u)\r\n",
+                           full, (unsigned)len, (unsigned)CORE_STATE_ENUM_STR_LEN);
+                return false;
+            }
+            int slot = -1;
+            for (int s = 0; s < CORE_STATE_ENUM_POOL_SLOTS; s++) {
+                if ((mask & (1u << s)) == 0) { slot = s; break; }
+            }
+            if (slot < 0) {
+                DEBUGSTATE("regEnum %s: enum string pool full (%u slots)\r\n",
+                           full, (unsigned)CORE_STATE_ENUM_POOL_SLOTS);
+                return false;
+            }
+            mask |= (1u << slot);
+            strncpy(_enumPool[slot], v, CORE_STATE_ENUM_STR_LEN - 1);
+            _enumPool[slot][CORE_STATE_ENUM_STR_LEN - 1] = 0;
+            tmpSlots[i] = (uint8_t)slot;
+        }
+        _enumSlotUsed = mask;
     }
+
+    for (int i = 0; i < count; i++) { r.enumSlots[i] = tmpSlots[i]; }
+    r.enumCount = (uint8_t)count;
     r.value = BusValue::en(0);
     return true;
 }
@@ -241,6 +304,13 @@ bool CLASS_CORE_STATE::regFuncAsync(const char* name, const char* sig, const cha
     (void)sig;
     char full[CORE_STATE_NAME_LEN];
     makeFullName(full, name);
+    // .mode — только синхронная write-функция (контракт save_mode/applyValue).
+    const char* dot = strrchr(full, '.');
+    const char* field = (dot != nullptr) ? (dot + 1) : full;
+    if (field != nullptr && strcmp(field, "mode") == 0) {
+        DEBUGSTATE("regFuncAsync: async write for %s is not supported\r\n", full);
+        return false;
+    }
     int idx = findRes(full);
     if (idx < 0) {
         if (regStateAs(full, BusValue::NONE, desc, false) == false) { return false; }
@@ -329,7 +399,7 @@ int CLASS_CORE_STATE::info(const char* name, BusResInfo& out) {
     out.async = r.async;
     out.timeoutMs = r.timeoutMs;
     out.enumCount = r.enumCount;
-    for (uint8_t i = 0; i < r.enumCount; i++) { out.enumVals[i] = r.enumVals[i]; }
+    for (uint8_t i = 0; i < r.enumCount; i++) { out.enumVals[i] = enumValAt(idx, i); }
     return BUS_OK;
 }
 
@@ -354,8 +424,9 @@ int CLASS_CORE_STATE::enumIndexByName(const char* res, const char* name,
     BusRes& r = _res[idx];
     if (r.kind != BusValue::ENUM || r.enumCount == 0) { return -1; }
     for (uint8_t i = 0; i < r.enumCount; i++) {
-        if (r.enumVals[i] != nullptr && coreStateCompareCi(r.enumVals[i], name)) {
-            if (canonical != nullptr) { *canonical = r.enumVals[i]; }
+        const char* ev = enumValAt(idx, i);
+        if (ev != nullptr && coreStateCompareCi(ev, name)) {
+            if (canonical != nullptr) { *canonical = ev; }
             return (int)i;
         }
     }
@@ -366,9 +437,10 @@ const char* CLASS_CORE_STATE::enumNameByIndex(const char* res, int index) {
     if (res == nullptr) { return nullptr; }
     int idx = findRes(res);
     if (idx < 0) { return nullptr; }
-    BusRes& r = _res[idx];
-    if (r.kind != BusValue::ENUM || index < 0 || index >= (int)r.enumCount) { return nullptr; }
-    return r.enumVals[index];
+    if (_res[idx].kind != BusValue::ENUM || index < 0 || index >= (int)_res[idx].enumCount) {
+        return nullptr;
+    }
+    return enumValAt(idx, (uint8_t)index);
 }
 
 // ============================================================
@@ -440,6 +512,11 @@ int CLASS_CORE_STATE::applyValue(const char* name, const BusValue& v) {
     int idx = findRes(name);
     if (idx < 0) { return BUS_ERR_NOT_FOUND; }
     BusRes& r = _res[idx];
+
+    // .mode допускает только sync write-функцию (async запрещён при регистрации).
+    if (r.isFunc && r.async && strcmp(r.field, "mode") == 0) {
+        return BUS_ERR_NOT_SUPPORTED;
+    }
 
     // Чистая функция/событие без состояния: применяем через функцию.
     if (r.kind == BusValue::NONE) {
@@ -543,6 +620,7 @@ int CLASS_CORE_STATE::mode(const char* module_namespace, int new_mode) {
     if (_res[idx].value.i == new_mode) { return BUS_OK; }
 
     int f = findFunc(full);
+    if (f >= 0 && _res[f].async) { return BUS_ERR_NOT_SUPPORTED; }
     int rc;
     if (f >= 0 && !_res[f].async) {
         BusValue a = BusValue::i32(new_mode);
@@ -951,24 +1029,29 @@ void CLASS_CORE_STATE::processBusy() {
 // ============================================================
 // Режимы
 // ============================================================
-int CLASS_CORE_STATE::getMode() {
-    return _mode;
+bool CLASS_CORE_STATE::modeIsLong(int m) {
+    return (m == CORE_MODE_OTA || m == CORE_MODE_FS_UPDATE || m == CORE_MODE_PROG);
 }
 
-int CLASS_CORE_STATE::setMode(int m) {
+// Единая установка состояния режима (владелец/глубина/таймаут/события).
+int CLASS_CORE_STATE::applyMode(int m, uint8_t prio, const char* owner, uint8_t depth) {
     if (m < 0 || m >= CORE_MODE_COUNT) { return BUS_ERR_BAD_VALUE; }
 
     _mode = (uint8_t)m;
     _modeSinceMs = millis();
+    coreStateCopyBusyOwner(_modeOwner, owner);
+    _modePrio = prio;
+    _modeDepth = depth;
 
     if (m == CORE_MODE_TEST) {
         _opHasTimeout = true;
         _opTimeoutMs = _testTimeoutMs;
-    } else if (m == CORE_MODE_OTA || m == CORE_MODE_FS_UPDATE) {
+    } else if (modeIsLong(m)) {
         _opHasTimeout = true;
         _opTimeoutMs = _opMaxTimeoutMs;
     } else {
         _opHasTimeout = false;
+        _opTimeoutMs = 0;
     }
 
     // Синхронизируем ENUM-ресурс system.mode (writeRes эмитит state.system.mode при изменении).
@@ -976,46 +1059,144 @@ int CLASS_CORE_STATE::setMode(int m) {
     if (mi >= 0) { writeRes(mi, BusValue::en(m), false); }
 
     queueEvent("system.mode_changed", BusValue::en(m));
-    DEBUGSTATE("mode -> %s\r\n", coreModeNames[m]);
+    DEBUGSTATE("mode -> %s (owner=%s prio=%u depth=%u)\r\n",
+               coreModeNames[m], _modeOwner, (unsigned)prio, (unsigned)depth);
+    // Флаги обновляем немедленно: длительная операция может блокировать loop().
+    publishSystemFlags();
     return BUS_OK;
 }
 
+int CLASS_CORE_STATE::getMode() {
+    return _mode;
+}
+
+// Принудительный (отладочный/служебный) переход: сбрасывает владельца и глубину.
+int CLASS_CORE_STATE::setMode(int m) {
+    if (m < 0 || m >= CORE_MODE_COUNT) { return BUS_ERR_BAD_VALUE; }
+    return applyMode(m, 0, "", 0);
+}
+
 int CLASS_CORE_STATE::requestMode(int m) {
-    return requestMode(m, 50);
+    return requestMode(m, 50, "manual");
 }
 
 int CLASS_CORE_STATE::requestMode(int m, uint8_t prio) {
+    return requestMode(m, prio, "manual");
+}
+
+// Захват режима с владельцем. Без вытеснения: чужой активный long/test → BUSY.
+// Один и тот же владелец может только повторно взять тот же режим (depth++);
+// для смены режима нужен releaseMode(owner).
+int CLASS_CORE_STATE::requestMode(int m, uint8_t prio, const char* owner) {
     if (m < 0 || m >= CORE_MODE_COUNT) { return BUS_ERR_BAD_VALUE; }
-    if (m == _mode) { return BUS_OK; }
+    if (m == CORE_MODE_INIT) { return BUS_ERR_BAD_VALUE; }
+    if (owner == nullptr || owner[0] == 0) { return BUS_ERR_BAD_VALUE; }
 
-    bool longReq = (m == CORE_MODE_OTA || m == CORE_MODE_FS_UPDATE || m == CORE_MODE_PROG);
-    bool longCur = (_mode == CORE_MODE_OTA || _mode == CORE_MODE_FS_UPDATE
-                    || _mode == CORE_MODE_PROG);
+    char own[CORE_STATE_MODE_OWNER_LEN] = { 0 };
+    coreStateCopyBusyOwner(own, owner);
 
-    if (m == CORE_MODE_TEST && longCur) { return BUS_ERR_BUSY; }
-    if (longReq && _mode == CORE_MODE_TEST) { return BUS_ERR_BUSY; }
-    if (longReq && longCur) {
-        if (prio > _opPrio) { _opPrio = prio; return setMode(m); }
+    if (m == CORE_MODE_NORMAL) {
+        if (_modeOwner[0] == 0 || strcmp(_modeOwner, own) == 0) {
+            return applyMode(CORE_MODE_NORMAL, 0, "", 0);
+        }
         return BUS_ERR_BUSY;
     }
 
-    _opPrio = prio;
-    return setMode(m);
+    bool reqLong = modeIsLong(m);
+    bool reqTest = (m == CORE_MODE_TEST);
+    bool curLong = modeIsLong(_mode);
+    bool curTest = (_mode == CORE_MODE_TEST);
+
+    if (reqTest && curLong) { return BUS_ERR_BUSY; }
+    if (reqLong && curTest) { return BUS_ERR_BUSY; }
+
+    if (_modeOwner[0] != 0) {
+        if (strcmp(_modeOwner, own) == 0) {
+            if (_mode == (uint8_t)m) {
+                if (_modeDepth < 255) { _modeDepth++; }
+                return BUS_OK;
+            }
+            return BUS_ERR_BUSY;
+        }
+        return BUS_ERR_BUSY;
+    }
+
+    // Владельца нет (normal/init или принудительный setMode в long/test):
+    // забрать можно только тот же режим, другой long/test — BUSY.
+    if ((curLong || curTest) && _mode != (uint8_t)m) { return BUS_ERR_BUSY; }
+
+    return applyMode(m, prio, own, 1);
+}
+
+int CLASS_CORE_STATE::releaseMode(const char* owner) {
+    if (owner == nullptr || owner[0] == 0) { return BUS_ERR_BAD_VALUE; }
+    char own[CORE_STATE_MODE_OWNER_LEN] = { 0 };
+    coreStateCopyBusyOwner(own, owner);
+
+    // Чужой/пустой владелец — no-op (как busyRelease).
+    if (_modeOwner[0] == 0 || strcmp(_modeOwner, own) != 0) {
+        return BUS_OK;
+    }
+    if (_modeDepth > 1) {
+        _modeDepth--;
+        return BUS_OK;
+    }
+    return applyMode(CORE_MODE_NORMAL, 0, "", 0);
+}
+
+bool CLASS_CORE_STATE::isModeOwner(const char* owner) {
+    if (owner == nullptr || owner[0] == 0) { return false; }
+    char own[CORE_STATE_MODE_OWNER_LEN] = { 0 };
+    coreStateCopyBusyOwner(own, owner);
+    return _modeOwner[0] != 0 && strcmp(_modeOwner, own) == 0;
+}
+
+String CLASS_CORE_STATE::modeOwner() {
+    return String(_modeOwner);
+}
+
+String CLASS_CORE_STATE::modeErrorText() {
+    if (_modeOwner[0] == 0) { return String("Mode busy"); }
+    return String("Mode busy: ") + String(_modeOwner);
 }
 
 void CLASS_CORE_STATE::processModeTimeouts() {
     if (!_opHasTimeout) { return; }
     if ((millis() - _modeSinceMs) < _opTimeoutMs) { return; }
-    DEBUGSTATE("mode timeout -> normal\r\n");
-    setMode(CORE_MODE_NORMAL);
+    DEBUGSTATE("mode timeout -> normal (was %s, owner %s)\r\n",
+               coreModeNames[_mode], _modeOwner);
+    applyMode(CORE_MODE_NORMAL, 0, "", 0);
+}
+
+// Публикация system.safe/system.idle (только при изменении значения).
+void CLASS_CORE_STATE::publishSystemFlags() {
+    bool safe = (_mode == CORE_MODE_INIT || _mode == CORE_MODE_NORMAL);
+    bool idle = safe && !isBusy();
+
+    if (safe != _safe) {
+        _safe = safe;
+        signal("system.safe", BusValue::bo(safe));
+    }
+    if (idle != _idle) {
+        _idle = idle;
+        signal("system.idle", BusValue::bo(idle));
+    }
 }
 
 // ============================================================
 // loop()
 // ============================================================
 void CLASS_CORE_STATE::loop() {
+    // После инициализации всех модулей первый тик выводит систему в normal.
+    if (!_bootNormalDone) {
+        _bootNormalDone = true;
+        if (_mode == CORE_MODE_INIT && _modeOwner[0] == 0) {
+            applyMode(CORE_MODE_NORMAL, 0, "", 0);
+        }
+    }
     processAsyncTimeouts();
     processModeTimeouts();
     processBusy();
+    publishSystemFlags();
     dispatchEvents();
 }

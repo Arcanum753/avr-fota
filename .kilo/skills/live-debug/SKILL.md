@@ -113,6 +113,9 @@ HTTP-auth (`secret.json`). Быстрая проверка PowerShell:
 
 Автоматизированная живая проверка: L4 HTTP-тесты (`tests/core/*/http_api`, pytest) запускаются
 только при заданном `DEVICE_HOST`; без него — auto-skip. См. `tests/core/SYSTEM.md`.
+Связанные skill (только ESP32): `esp32-serial-flash` (сборка/прошивка firmware-only, esptool
+460800), `esp32-ota-server-otaclient` (OTA через `otasyncer-server` + `module_otaclient`),
+`esp32-rpico-target-flash` (прошивка целевого RP2040 через `module_program`/`progclient`).
 
 ## 7. Подводные камни
 

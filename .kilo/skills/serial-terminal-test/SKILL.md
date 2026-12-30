@@ -131,7 +131,9 @@ $p.Close()
 
 ## 6. Ограничения
 
-- Это только serial-проверка; HTTP-эндпоинты и OTA проверять через skill `live-debug`
-  (там же сборка, `upload_speed`, восстановление после сбоя загрузки).
+- Это только serial-проверка; HTTP-эндпоинты и OTA проверять через skill `live-debug`,
+  `esp32-ota-server-otaclient` (OTA через сервер) и `esp32-serial-flash` (ESP32:
+  сборка/прошивка firmware-only, esptool fallback); `esp32-rpico-target-flash` —
+  прошивка целевого RP2040 через `prog`/`progclient`.
 - Не делать `uploadfs` для проверки правок кода; не коммитить временные отладочные
   хуки; после проверки фиксировать результат в отчёте (env, версия, команды, вывод).

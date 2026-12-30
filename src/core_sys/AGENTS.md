@@ -287,8 +287,10 @@ core_sys.addTimeSource("ntp", 100, ntpGetTime, nullptr, ntpStatus);
   `auth pass`: 8..63, `A-Za-z0-9`. `auth` показывает user/pass/secq/seca открыто.
 - `reset`, `auth off`, `auth reset` — через `TerminalConfirm()` (`y/n`, 30 с).
 - `sys mode [<name|index>]` — отладочная команда: без аргумента показывает текущий
-  режим ядра и список значений, с аргументом вызывает `core_state.requestMode()`
-  (`init/normal/ota/fs_update/prog/test`).
+  режим ядра и список значений, с аргументом вызывает
+  `core_state.requestMode(m, 50, "manual")` (`init/normal/ota/fs_update/prog/test`).
+  При занятости режима печатает причину (`core_state.modeErrorText()`); для смены своего
+  manual-режима нужен `sys mode normal` (без вытеснения чужого long-режима).
 - `sys time` — время, источник, TZ/DST и интервал синхронизации; `sys tz [<tenths>]` —
   показать/задать пояс (десятые доли часа, `-120..130`), `sys dst [on|off]` — показать/задать
   летнее время (изменения применяются и откладывают `time.save`); `sys sync` — источники

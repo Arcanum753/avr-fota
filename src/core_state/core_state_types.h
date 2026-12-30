@@ -25,6 +25,8 @@
 #define CORE_STATE_MAX_ASYNC         6
 #define CORE_STATE_MAX_CODES         8
 #define CORE_STATE_MAX_ENUM          8
+#define CORE_STATE_ENUM_STR_LEN      24   // буфер имени ENUM-значения (23 символа + '\0')
+#define CORE_STATE_ENUM_POOL_SLOTS   32   // общий пул имён ENUM (24 Б × 32 = 768 Б)
 #define CORE_STATE_MAX_ARGS          4
 #define CORE_STATE_EV_QUEUE          64
 #define CORE_STATE_NAME_LEN          56
@@ -32,6 +34,7 @@
 #define CORE_STATE_FIELD_LEN         32
 #define CORE_STATE_NS_NAME_LEN       24
 #define CORE_STATE_BUSY_OWNER_LEN    16   // владелец глобального busy (с нулём)
+#define CORE_STATE_MODE_OWNER_LEN    16   // владелец system.mode (с нулём)
 
 // ============================================================
 // Коды возврата шины (отрицательные — ошибки ядра)

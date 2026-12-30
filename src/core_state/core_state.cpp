@@ -29,6 +29,14 @@ void CLASS_CORE_STATE::begin(ModContext& ctx) {
 
     _mode = CORE_MODE_INIT;
     _modeSinceMs = millis();
+    _modeOwner[0] = 0;
+    _modePrio = 0;
+    _modeDepth = 0;
+    _opHasTimeout = false;
+    _opTimeoutMs = 0;
+    _bootNormalDone = false;
+    _safe = false;
+    _idle = false;
 }
 
 // ============================================================
@@ -39,7 +47,7 @@ void CLASS_CORE_STATE::begin(ModContext& ctx) {
 static int s_cbSystemMode(void* user, int argc, const BusValue* argv, BusValue& result) {
     (void)result;
     if (user == nullptr || argv == nullptr || argc < 1) { return BUS_ERR_BAD_ARGC; }
-    return static_cast<CLASS_CORE_STATE*>(user)->requestMode(argv[0].i);
+    return static_cast<CLASS_CORE_STATE*>(user)->requestMode(argv[0].i, 50, "manual");
 }
 
 // Ресурсы шины (namespace system): состояние mode (ENUM init/normal/ota/fs_update/prog/test),
@@ -121,7 +129,10 @@ void CLASS_CORE_STATE::catalogToJson(JsonDocument& doc) {
         o["a"] = r.async;
         if (r.enumCount > 0) {
             JsonArray en = o["enum"].to<JsonArray>();
-            for (uint8_t k = 0; k < r.enumCount; k++) { en.add(r.enumVals[k]); }
+            for (uint8_t k = 0; k < r.enumCount; k++) {
+                const char* ev = enumValAt((int)i, k);
+                if (ev != nullptr) { en.add(ev); }
+            }
         }
         if (r.kind == BusValue::ENUM) {
             // r.name — полное имя (wifi.mode), тот же источник, что и o["full"].
