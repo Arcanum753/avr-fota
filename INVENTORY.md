@@ -45,8 +45,12 @@
 | module_lcd-i2c | модуль | `src/module_lcd-i2c/` | — | `src/module_lcd-i2c/AGENTS.md` | MODULE_LCD_I2C | обе | — | — |
 | module_macros | модуль | `src/module_macros/` | — | `src/module_macros/AGENTS.md` | MODULE_MACROS | только ESP32 | — | macros |
 | module_otaclient | модуль | `src/module_otaclient/` | — | `src/module_otaclient/AGENTS.md` | MODULE_OTACLIENT | обе | `core_ota` | (ota) |
+| module_progclient | модуль | `src/module_progclient/` | — | `src/module_progclient/AGENTS.md` | MODULE_PROGCLIENT | ESP32 | `module_program` | progclient |
 | module_rgb | модуль | `src/module_rgb/` | — | `src/module_rgb/AGENTS.md` | MODULE_RGB | обе | — | — |
 | module_i2c-mapper | модуль | `src/module_i2c-mapper/` | — | `src/module_i2c-mapper/AGENTS.md` | MODULE_I2C_MAPPER | обе (env — esp32) | — | — |
+| module_bmp280 | модуль | `src/module_bmp280/` | — | `src/module_bmp280/AGENTS.md` | MODULE_BMP280 | обе | — | bmp280 |
+| module_ccs811 | модуль | `src/module_ccs811/` | — | `src/module_ccs811/AGENTS.md` | MODULE_CCS811 | обе | — | ccs811 |
+| module_hdc1080 | модуль | `src/module_hdc1080/` | — | `src/module_hdc1080/AGENTS.md` | MODULE_HDC1080 | обе | — | hdc1080 |
 | module_veml7700 | модуль | `src/module_veml7700/` | — | `src/module_veml7700/AGENTS.md` | MODULE_VEML7700 | обе | — | veml7700 |
 | module_uart2tcp | модуль | `src/module_uart2tcp/` | — | `src/module_uart2tcp/AGENTS.md` | MODULE_UART2TCP | только ESP32 | — | uart2tcp |
 | module_RDA5807m | модуль | `src/module_RDA5807m/` | — | `src/module_RDA5807m/AGENTS.md` | MODULE_RDA5807M | обе | — | rda5807m |

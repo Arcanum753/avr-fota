@@ -77,6 +77,10 @@
 | **core_json** | `src/core_json/` | Утилиты для работы с JSON-документами (сохранение/загрузка) |
 | **core_led** | `src/core_led/` | LED-индикация, макросы для отображения событий (Wi-Fi, ошибки, успех, ожидание) |
 | **core_terminal** | `src/core_terminal/` | Serial-терминал с набором команд для отладки и управления |
+| **core_web** | `src/core_web/` | Веб-сервер и общие веб-страницы/скрипты |
+| **core_fs** | `src/core_fs/` | Работа с файловой системой: страница Filesystem и HTTP API `/fs/*` |
+| **core_state** | `src/core_state/` | Ресурсная шина: реестр ресурсов, события, режимы ядра, аренда занятости |
+| **core_task** | `src/core_task/` | Именованные периодические и отложенные задачи поверх EERTOS |
 
 ### Подключаемые модули
 
@@ -96,8 +100,15 @@
 | **module_lcd-i2c** | `src/module_lcd-i2c/` | `-D MODULE_LCD_I2C` | LCD I2C дисплей | `src/module_lcd-i2c/AGENTS.md` |
 | **module_macros** | `src/module_macros/` | `-D MODULE_MACROS=1` | Макросы/сценарии (Lua), только ESP32 | `src/module_macros/AGENTS.md` |
 | **module_otaclient** | `src/module_otaclient/` | `-D MODULE_OTACLIENT=1` | OTA-клиент (получение обновлений с удалённого сервера) | `src/module_otaclient/AGENTS.md` |
+| **module_progclient** | `src/module_progclient/` | `-D MODULE_PROGCLIENT` | Синхронизация прошивок целевого МК с `otasyncer-server` (ESP32) | `src/module_progclient/AGENTS.md` |
 | **module_rgb** | `src/module_rgb/` | `-D MODULE_RGB` | RGB-лента/матрица (WS2812) | `src/module_rgb/AGENTS.md` |
 | **module_i2c-mapper** | `src/module_i2c-mapper/` | `-D MODULE_I2C_MAPPER` | Сканер шины I2C | `src/module_i2c-mapper/AGENTS.md` |
+| **module_bmp280** | `src/module_bmp280/` | `-D MODULE_BMP280` | Датчик температуры и давления BMP280 (I2C) | `src/module_bmp280/AGENTS.md` |
+| **module_ccs811** | `src/module_ccs811/` | `-D MODULE_CCS811` | Датчик качества воздуха CCS811 (I2C) | `src/module_ccs811/AGENTS.md` |
+| **module_hdc1080** | `src/module_hdc1080/` | `-D MODULE_HDC1080` | Датчик температуры и влажности HDC1080 (I2C) | `src/module_hdc1080/AGENTS.md` |
+| **module_veml7700** | `src/module_veml7700/` | `-D MODULE_VEML7700` | Люксметр VEML7700 (I2C) | `src/module_veml7700/AGENTS.md` |
+| **module_uart2tcp** | `src/module_uart2tcp/` | `-D MODULE_UART2TCP` | UART2↔TCP/WebSocket мост с веб-терминалом (ESP32) | `src/module_uart2tcp/AGENTS.md` |
+| **module_RDA5807m** | `src/module_RDA5807m/` | `-D MODULE_RDA5807M` | FM/RDS-приёмник RDA5807M, источник времени (freeze) | `src/module_RDA5807m/AGENTS.md` |
 | **module_template** | `src/module_template/` | `-D MODULE_TEMPLATE` | Шаблон модуля — эталон для новых (входит в ядро) | `src/module_template/AGENTS.md` |
 
 ### Устройства (device_*)
@@ -109,6 +120,7 @@
 | **device_clock-mech** | `src/device_clock-mech/` | `-D DEVICE_CLOCKMECH=1` | Механические часы | `src/device_clock-mech/AGENTS.md` |
 | **device_mech-ring** | `src/device_mech-ring/` | `-D DEVICE_RINGMECH=1` | Механические часы с боем | `src/device_mech-ring/AGENTS.md` |
 | **device_electronica7_rgb** | `src/device_electronica7_rgb/` | `-D DEVICE_E7RGB=1` | Часы «Электроника-7» RGB (матрица) | `src/device_electronica7_rgb/AGENTS.md` |
+| **device_projection_clock** | `src/device_projection_clock/` | `-D DEVICE_PROJ_CLOCK=1` | Проекционные часы ЧЧ:ММ:СС (60 LED) | `src/device_projection_clock/AGENTS.md` |
 
 ---
 
@@ -230,7 +242,7 @@ build_flags=
 
 Данный проект создавался в **VSCode** (версии 1.89.1) с установленным плагином **PlatformIO** (версии 3.3.3).
 
-Для создания .hex файлов для AVR чипов требуется **Atmel Studio** или **Microchip Studio** версий не старше 2023 года.
+Для создания `.hex` файлов для AVR-чипов (только при использовании опционального модуля `module_program` с ISP-программатором) требуется **Atmel Studio** или **Microchip Studio** версий не старше 2023 года. Для сборки ядра это не обязательно.
 
 ---
 
@@ -240,10 +252,18 @@ build_flags=
 2. Скачать и установить **VSCode** и плагин **PlatformIO**;
 3. Склонировать репозиторий;
 4. Выбрать или создать таргет в `targets/targets_user.ini`;
-5. Скомпилировать проект;
-6. Сформировать образ ФС;
-7. Загрузить образ ФС через UART;
-8. Прошить ESP8266/ESP32 через UART.
+5. Подтянуть репозитории нужных модулей/устройств под выбранный таргет:
+   ```bash
+   python python/fetch_modules.py --env <env_name> --dry-run
+   python python/fetch_modules.py --env <env_name>
+   ```
+   Затем раскомментировать нужные `.ini` компонентов в `platformio.ini` (`extra_configs`).
+   Утилита читает `src_filter` таргета, находит компоненты `module_*`/`device_*` и клонирует
+   отсутствующие репозитории в `src/`.
+6. Скомпилировать проект;
+7. Сформировать образ ФС;
+8. Загрузить образ ФС через UART;
+9. Прошить ESP8266/ESP32 через UART.
 
 ---
 
@@ -700,7 +720,7 @@ ESP8266 скрипт не затрагивает.
 
 ## Файлы настроек (конфигурации)
 
-Содержатся в директории **data** проекта. В ФС ESP8266/ESP32 расположены в корневой директории.
+Дефолтные конфиги ядра лежат в каталогах `src/core_*/web/` и копируются в образ ФС сборщиком (`4_fs_builder.py`). В ФС ESP8266/ESP32 они расположены в корневой директории.
 
 | Файл | Назначение |
 |------|-----------|
@@ -711,7 +731,7 @@ ESP8266 скрипт не затрагивает.
 | **config_wifi1.json** | Настройки для второй точки доступа Wi-Fi |
 | **config_wifi2.json** | Настройки для третьей точки доступа Wi-Fi |
 | **config_wifi3.json** | Настройки для четвёртой точки доступа Wi-Fi |
-| **secret.json** | Логин и пароль для веб-авторизации. Этот же пароль используется для ESP в режиме ТД. Не отображается в браузере ФС |
+| **secret.json** | Логин и пароль для веб-авторизации (только ESP8266). На ESP32 авторизация хранится в защищённом хранилище (`IDS2`) и задаётся через `/system.html`. Пароль также используется для ESP в режиме ТД при включённой авторизации. Не отображается в браузере ФС |
 
 Конфиги **опциональных** модулей и устройств вынесены в `AGENTS.md` соответствующих компонентов (см. `INVENTORY.md`):
 
@@ -773,7 +793,10 @@ ESP8266 скрипт не затрагивает.
 
 ## Первое включение
 
-Если не были прописаны настройки ТД Wi-Fi в .json файлы, то через минуту после включения ESP сама перейдёт в режим ТД. В списке Wi-Fi сетей появится ТД с именем по умолчанию (например, `ESP8266_A001`) и без пароля. Подключившись к этой ТД, можно зайти на главную страницу по адресу `http://192.168.4.1/`.
+Если не были прописаны настройки ТД Wi-Fi в .json файлы, то через минуту после включения ESP сама перейдёт в режим ТД. В списке Wi-Fi сетей появится ТД с именем по умолчанию (например, `ESP8266_A001`) и **без пароля**. Подключившись к этой ТД, можно зайти на главную страницу по адресу `http://192.168.4.1/`.
+
+> [!WARNING]
+> По умолчанию устройство поднимает **открытую точку доступа без пароля**, а HTTP-авторизация выключена. Пароль для ТД берётся из HTTP-пароля только при включённой авторизации. Сразу после первого входа включите авторизацию на странице `/system.html` (на ESP32 логин/пароль хранятся в защищённом хранилище; на ESP8266 также можно заранее задать `secret.json`). Не оставляйте устройство с открытой ТД в недоверенной сети.
 
 ---
 
