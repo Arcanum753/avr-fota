@@ -1,7 +1,7 @@
 {
   "name": "mocks",
   "version": "1.0.0",
-  "description": "Централизованные host-моки Arduino/ESP для юнит-тестов ядра avr-fota",
+  "description": "Централизованные host-моки Arduino/ESP для юнит-тестов ядра EspModular-Core",
   "build": {
     "flags": ["-DESP8266"]
   }

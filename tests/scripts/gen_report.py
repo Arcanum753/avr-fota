@@ -116,7 +116,7 @@ td, th {{ border: 1px solid #999; padding: 4px 10px; }}
 .fail {{ color: #b00; font-weight: bold; }}
 .err {{ color: #b00; }}
 </style></head><body>
-<h1>Ядро avr-fota — сводка тестов</h1>
+<h1>Ядро EspModular-Core — сводка тестов</h1>
 <p>Сформировано: {ts}</p>
 <p>Всего: {tests}; упало: {failures}; ошибок: {errors}; пропущено: {skipped}</p>
 <table><thead><tr><th>Отчёт</th><th>Тестов</th><th>Fail</th><th>Error</th><th>Skip</th></tr></thead>

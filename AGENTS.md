@@ -1,4 +1,4 @@
-# AVR-FOTA: архитектура и система сборки
+# EspModular-Core (AVR-FOTA): архитектура и система сборки
 
 ## Обзор
 
@@ -8,7 +8,7 @@
 
 - Главный и **единственный** репозиторий сервера — `D:\github\avr-fota\otasyncer-server`.
 - Все изменения сервера (`app.py`, `templates/`, `static/`, `config.json`, `requirements.txt`, `AGENTS.md`) вносить только в него.
-- Отдельные клоны `otasyncer-server` вне `avr-fota` не использовать, не синхронизировать и считать устаревшими.
+- Отдельные клоны `otasyncer-server` вне `EspModular-Core` не использовать, не синхронизировать и считать устаревшими.
 - Git-операции выполнять в `D:\github\avr-fota\otasyncer-server` (это отдельный git-репозиторий внутри проекта).
 
 ## Соглашения о стиле кода
@@ -52,7 +52,7 @@
 
 | Репозиторий | Папка в `src/` | Содержимое |
 |-------------|----------------|------------|
-| `avr-fota` | — (ядро) | этот репозиторий: core_*, common, core_sys, core_web, python/, targets/, `module_template` |
+| `EspModular-Core` | — (ядро) | этот репозиторий: core_*, common, core_sys, core_web, python/, targets/, `module_template` |
 | `module_program` | `src/module_program/` | контейнер программатора: `module_prog/` + `submodule_isp/` + `submodule_swd/` + `submodule_rpico/` |
 | `module_udp` | `src/module_udp/` | UDP broadcast |
 | `module_editor` | `src/module_editor/` | файловый редактор FS (форк Ace) |
@@ -863,7 +863,7 @@ ISP/SWD-субмодули — только сборка/L2-контракт (н
 `TRS.md`, `LAYERS.md`, `BUILD.md`, `TESTING.md`, `INVENTORY.md`.
 
 ```
-avr-fota/
+EspModular-Core/
 ├── data/                    # Пустая (заглушка для сборщика FS; веб-файлы в src/core_* /web)
 ├── python/                  # Скрипты сборки
 │   ├── 0_esp32_common.py     # Общие флаги размера и таблица разделов для всех ESP32

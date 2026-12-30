@@ -1,7 +1,7 @@
 #ifndef _MOCK_ARDUINO_H
 #define _MOCK_ARDUINO_H
 
-// Минимальный host-мок Arduino API для native-тестов ядра avr-fota.
+// Минимальный host-мок Arduino API для native-тестов ядра EspModular-Core.
 
 #include <stdint.h>
 #include <stddef.h>

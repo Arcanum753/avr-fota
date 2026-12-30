@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Генератор modules_registry.cpp/.h для avr-fota.
+Генератор modules_registry.cpp/.h для EspModular-Core.
 
 Ручной запуск под выбранный env:
     python python/module_registry_gen.py --env esp32_clock-mech
@@ -464,7 +464,7 @@ def defines_h_content(env_name: str, defines: List[str]) -> str:
 # ============================================================
 
 def main():
-    parser = argparse.ArgumentParser(description="Генератор modules_registry для avr-fota")
+    parser = argparse.ArgumentParser(description="Генератор modules_registry для EspModular-Core")
     parser.add_argument("--env", dest="env", type=str, default=None,
                         help="Имя env (например esp32_clock-mech). Если не задан — "
                              "используется текущий выбранный env (PLATFORMIO_ENV / launch.json) "
