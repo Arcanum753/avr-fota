@@ -1,0 +1,17 @@
+# ESP32 Partition Table — единая разметка для всех ESP32-сборок
+# Путь к этому файлу принудительно выставляется для всех espressif32 env
+# скриптом python/0_esp32_common.py (перекрывает board_build.partitions из env).
+#
+# 4MB flash (0x400000)
+# app0/app1 по 1472 КБ, spiffs 1080 КБ: текущий FS ~287 КБ + запас под module_editor.
+# Total: 0x9000 + 0x5000 + 0x2000 + 0x170000 + 0x170000 + 0x10E000 + 0x1000 + 0x1000 = 0x400000
+#        36KB + 20KB + 8KB + 1472KB + 1472KB + 1080KB + 4KB + 4KB = 4096KB = 4MB OK
+
+# Name,   Type, SubType, Offset,   Size,      Flags
+nvs,       data, nvs,      0x9000,   0x5000,
+otadata,   data, ota,      0xE000,   0x2000,
+app0,      app,  ota_0,    0x10000,  0x170000,
+app1,      app,  ota_1,    0x180000, 0x170000,
+spiffs,    data, spiffs,   0x2F0000, 0x10E000,
+sysid,     data, undefined,0x3FE000, 0x1000,
+nvs_key,   data, nvs_keys, 0x3FF000, 0x1000,

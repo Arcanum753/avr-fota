@@ -52,6 +52,105 @@
         "stdexcept": "cpp",
         "streambuf": "cpp",
         "cinttypes": "cpp",
-        "variant": "cpp"
-    }
+        "variant": "cpp",
+        "regex": "cpp",
+        "bitset": "cpp",
+        "condition_variable": "cpp",
+        "unordered_set": "cpp",
+        "fstream": "cpp",
+        "iomanip": "cpp",
+        "mutex": "cpp",
+        "sstream": "cpp",
+        "thread": "cpp"
+    },
+    "C_Cpp.errorSquiggles": "disabled",
+    "editor.formatOnSaveMode": "modifications",
+    "editor.formatOnSave": false,
+    "editor.formatOnType": false,
+    "editor.wordWrapColumn": 120,
+    "editor.rulers": [
+        {
+            "color": "#FF0000",
+            "column": 120
+        }
+    ],
+    
+    // Увеличивает глубину сканирования. Ваша структура имеет вложенность 2 (src/папка).
+    // Значение -1 означает неограниченную глубину, но лучше указать конкретное число (например, 3).
+    "git.openRepositoryInParentFolders": "always",
+    "git.detectSubmodules": true,
+    "git.detectSubmodulesLimit": 50,
+    "git.autoRepositoryDetection": true,
+    "git.repositoryScanMaxDepth": 1,
+    "git.repositoryScanIgnoredFolders": [
+        "node_modules"
+    ],
+    "git.scanRepositories": [
+        "src/device_clock-mech",
+        "src/device_electronica7_rgb",
+        "src/device_mech-ring",
+        "src/device_projection_clock",
+        "src/module_bmp280",
+        "src/module_ccs811",
+        "src/module_ds3231",
+        "src/module_editor",
+        "src/module_gpio",
+        "src/module_hdc1080",
+        "src/module_i2c-mapper",
+        "src/module_lcd-i2c",
+        "src/module_macros",
+        "src/module_otaclient",
+        "src/module_progclient",
+        "src/module_program",
+        "src/module_RDA5807m",
+        "src/module_rgb",
+        "src/module_uart2tcp",
+        "src/module_udp",
+        "src/module_veml7700",
+        "otasyncer-server"
+    ],
+    "scm.alwaysShowRepositories": true,
+    "search.useIgnoreFiles": false,
+    "files.exclude": {
+        "**/.git": true,
+        "**/.pio": true,
+        "**/.pioenvs": true,
+        "**/.piolibdeps": true,
+        "**/.vscode": true,
+        "**/node_modules": true,
+        "**/__pycache__": true,
+        "**/.cache": true,
+        "**/.kilo": true
+    },
+    "search.exclude": {
+        "**/.git": true,
+        "**/.pio": true,
+        "**/.pioenvs": true,
+        "**/.piolibdeps": true,
+        "**/node_modules": true,
+        "**/__pycache__": true,
+        "**/.cache": true,
+
+        "**/proj_fwbins": true,
+        "**/web_debug": true,
+        "**/test_reports": true,
+        "**/hex_bin": true,
+
+        "**/build": true,
+        "**/dist": true,
+        "**/out": true,
+
+        "**/*.bin": true,
+        "**/*.hex": true,
+        "**/*.elf": true,
+        "**/*.map": true,
+        "**/*.o": true,
+        "**/*.a": true,
+        "**/*.d": true,
+        "**/*.pyc": true,
+        "**/*.log": true,
+        "**/*.min.js": true,
+        "**/*.min.css": true
+    },
+    "cmake.sourceDirectory": "D:/github/avr-fota/example/supertinycron-master"
 }

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>NTP Settings</title>
+    <meta http-equiv="Content-type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <markup>./page_head.html</markup>
+    <h2 class="title" style="background: #7D8EE2">  <span id="devicename"></span>NTP Configuration</h2>
+    <div class="content" style="text-align: center;">
+        <form action="" method="post">
+            <table class="global_table_style">
+                <tr><th colspan="2">NTP Settings</th></tr>
+                <tr> <td class="label">NTP Server0:</td> <td> <input type="text" id="ntpserver0" name="ntpserver0" maxlength="39" value=""></td> </tr>
+                <tr> <td class="label">NTP Server1:</td> <td> <input type="text" id="ntpserver1" name="ntpserver1" maxlength="39" value=""></td> </tr>
+                <tr> <td class="label">NTP Server2:</td> <td> <input type="text" id="ntpserver2" name="ntpserver2" maxlength="39" value=""></td> </tr>
+                <tr> <td class="label">Update every </td>    <td><input type="number" id="update" name="update"  min="0" max="720" value=""  onkeyup=setMinMax();> minute (0 is off).</td></tr>
+                <tr> <td colspan="2" style="text-align: center; padding: 8px;"> <input type="submit" value="Save" class="button-prog"></td> </tr>
+            </table>
+        </form>
+    </div>
+
+	<markup>./page_bottom.html</markup>
+	<script src="GetJson.js" defer></script>
+	<script src="GetMarkup.js" defer></script>
+	<script>
+		window.onload = function() {
+			setTimeout(() => {
+				ApplyCVT("/system/version");
+				ApplyCVT("/ntp/info");
+				ApplyCVT("/ntp/conf");
+			}, 100);
+			
+		};
+		function setMinMax() {
+			const el = document.getElementById("update");
+			if (el && el.value != "") {
+				let val = parseInt(el.value);
+				let min = parseInt(el.min);
+				let max = parseInt(el.max);
+				
+				if (val < min) {
+					el.value = min;
+				}
+				if (val > max) {
+					el.value = max;
+				}
+			}
+		};
+		</script>
+</body>
+
+</html>
