@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Samuil Germanovich Arkanum (https://t.me/Arcanum7)
 #include "core_web/FSWebServerLib.h"
 
 #include "module_template.h"
