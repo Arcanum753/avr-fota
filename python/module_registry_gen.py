@@ -15,8 +15,10 @@
   1. Читает platformio.ini и все extra_configs.
   2. Для выбранного env собирает полный src_filter (с учётом интерполяции ${...}).
   3. По +<префикс>name/> определяет включённые модули (module_*, submodule_*, device_*).
-  4. Для каждого включённого модуля читает секцию [registry] из его <имя>.ini.
-  5. Формирует src/modules_registry.cpp и src/modules_registry.h.
+  4. Читает секцию [registry] из каждого <имя>.ini (в т.ч. поле deps для порядка).
+  5. Упорядочивает компоненты с учётом [registry] deps (зависимость раньше
+     зависящего; отсутствующие в env зависимости игнорируются).
+  6. Формирует src/modules_registry.cpp и src/modules_registry.h.
 
 ВАЖНО: результат привязан к ОДНОМУ выбранному env (файл без #if defined).
 Перед сборкой другого env перезапустите скрипт с новым --env.
@@ -171,6 +173,57 @@ def parse_src_filter(src_filter: str) -> List[Tuple[str, str]]:
         rel_dir = "/".join(parts)   # напр. "module_udp" или "module_program/submodule_swd"
         components.add((name, rel_dir))
     return sorted(components)
+
+
+def parse_deps(raw: str) -> List[str]:
+    """Разбирает поле [registry] deps: имена компонентов через запятую/пробел."""
+    return [d for d in re.split(r"[,\s]+", raw or "") if d]
+
+
+def order_included_by_deps(project_dir: Path,
+                           included: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
+    """Упорядочивает компоненты по [registry] deps для begin()/web/loop.
+
+    Зависимость должна инициализироваться раньше зависящего от неё компонента.
+    Отсутствующая в env зависимость игнорируется (мягкая зависимость).
+    Среди готовых узлов выбирается первый по алфавиту (детерминированно).
+    При цикле — предупреждение и алфавитный fallback для оставшихся узлов.
+    """
+    if not included:
+        return []
+    by_name = {name: (name, rel_dir) for name, rel_dir in included}
+    names = sorted(by_name.keys())
+    deps: Dict[str, List[str]] = {}
+    for name in names:
+        _, rel_dir = by_name[name]
+        reg = read_registry_ini(project_dir, name, rel_dir) or {}
+        raw_list = parse_deps(reg.get("deps", ""))
+        ordered: List[str] = []
+        for dep in raw_list:
+            if dep == name or dep in ordered:
+                continue
+            if dep not in by_name:
+                log_info(f"Module {name}: dependency '{dep}' not included — ignored")
+                continue
+            ordered.append(dep)
+        deps[name] = ordered
+
+    remaining = set(names)
+    result_names: List[str] = []
+    while remaining:
+        ready = sorted(n for n in remaining
+                       if all(d not in remaining for d in deps[n]))
+        if not ready:
+            cycle = sorted(remaining)
+            log_warning("Dependency cycle among: " + ", ".join(cycle)
+                        + " — fallback to alphabetical order")
+            result_names.extend(cycle)
+            break
+        pick = ready[0]
+        result_names.append(pick)
+        remaining.remove(pick)
+
+    return [by_name[n] for n in result_names]
 
 
 def read_registry_ini(project_dir: Path, module_name: str,
@@ -506,6 +559,7 @@ def main():
 
     src_filter = resolve_src_filter(cp, env_name)
     included = parse_src_filter(src_filter)
+    included = order_included_by_deps(project_dir, included)
     is_otaclient = any(name == "module_otaclient" for name, _ in included)
 
     log_info(f"src_filter: {src_filter}")
